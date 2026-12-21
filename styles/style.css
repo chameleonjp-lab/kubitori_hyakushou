@@ -22,10 +22,10 @@ h1 img{display:block;width:100%}
 .brush:after{inset:10% 5% 12%;background:none;border-block:1px solid #ffcf7c99;clip-path:none}
 .brush:hover:before{background:#ce3119}
 nav{margin:2.6% auto 0;display:flex;justify-content:center;align-items:center;gap:12px}
-nav button,.round,#status{background:linear-gradient(175deg,#30241af5,#110e0ceb);color:var(--rice);box-shadow:0 3px 8px #1a090954,inset 0 0 0 2px #211812,inset 0 0 0 3px #c8a476b0;border:1px solid #342014}
-nav button{border-radius:3px;padding:0 1.1em;min-height:clamp(46px,6.5vh,63px);font-size:clamp(14px,1.32vw,23px)}
+nav :is(button,a),.round,#status{background:linear-gradient(175deg,#30241af5,#110e0ceb);color:var(--rice);box-shadow:0 3px 8px #1a090954,inset 0 0 0 2px #211812,inset 0 0 0 3px #c8a476b0;border:1px solid #342014}
+nav :is(button,a){border-radius:3px;padding:0 1.1em;min-height:clamp(46px,6.5vh,63px);font-size:clamp(14px,1.32vw,23px)}
 nav svg{color:#e2b670}
-nav button:hover,.round:hover{background:#56321e}
+nav :is(button,a):hover,.round:hover{background:#56321e}
 .round{position:absolute;right:var(--right);top:var(--top);width:48px;height:48px;border-radius:50%;pointer-events:auto}
 #hud{pointer-events:none}
 #status{position:absolute;left:var(--left);top:var(--top);padding:8px 17px 10px;line-height:1.4;border-radius:3px;min-width:140px}
@@ -44,7 +44,6 @@ h2{font-size:clamp(24px,4.5vh,42px);margin:.18em 0 .32em;letter-spacing:.12em}
 #desc{line-height:1.65}#desc p{margin:.5em 0;text-align:left}#desc b{color:#8b1c0c}#options{margin-top:14px;display:flex;flex-wrap:wrap;justify-content:center;gap:5px}
 #options .brush{width:90%;font-size:23px;min-height:56px}
 #options button:not(.brush){border-bottom:1px solid #85603e}
-#map{display:block;width:100%;height:auto;position:relative;margin:5px auto}
 @media(max-aspect-ratio:1/1){
  /* Native portrait plate 852 × 1846. Keep the disc circular, sliding
     only unused parchment above it when browser chrome shortens the view. */
@@ -54,13 +53,13 @@ h2{font-size:clamp(24px,4.5vh,42px);margin:.18em 0 .32em;letter-spacing:.12em}
  #menu{top:var(--title-top);width:94%;left:3%;height:calc(100% - var(--title-top) - var(--bottom) - 1.2dvh);display:flex;flex-direction:column;align-items:center}
  h1{width:min(95%,54dvh);margin:1.65dvh auto 1.55dvh}
  .choices{position:absolute;bottom:1%;width:100%}
- nav{gap:9px;margin-top:1.4vh}nav button{font-size:clamp(14px,4vw,19px);padding:0 .9em}
+ nav{gap:9px;margin-top:1.4vh}nav :is(button,a){font-size:clamp(14px,4vw,19px);padding:0 .9em}
  .sound.round{width:44px;height:44px;padding:9px}
  .brush{min-width:60%;padding-inline:1.1em}
 }
 @media(max-height:520px) and (orientation:landscape){
  #menu{left:max(3%,env(safe-area-inset-left));top:6%}
- nav{gap:6px;margin-top:1vh}nav button{font-size:14px;padding:0 .6em}
+ nav{gap:6px;margin-top:1vh}nav :is(button,a){font-size:14px;padding:0 .6em}
  #controls button{width:78px;font-size:14px;height:60px}
  #controls{gap:8px;bottom:var(--bottom)}
  #status{padding:5px 10px;min-width:110px}
@@ -69,7 +68,7 @@ h2{font-size:clamp(24px,4.5vh,42px);margin:.18em 0 .32em;letter-spacing:.12em}
  article{padding-block:8px}
 }
 .era{white-space:nowrap}
-@media(max-width:359px){nav{gap:7px}nav button{padding-inline:11px}}
+@media(max-width:359px){nav{gap:7px}nav :is(button,a){padding-inline:11px}}
 
 
 #controls button svg,#controls button use{pointer-events:none}
@@ -155,7 +154,7 @@ h2{font-size:clamp(24px,4.5vh,42px);margin:.18em 0 .32em;letter-spacing:.12em}
  #menu .premise{line-height:1.42}
  #menu .brush{min-width:44%;min-height:clamp(48px,9dvh,90px)}
  #menu nav{margin-top:1.15dvh}
- #menu nav button{font-size:clamp(14px,2.65dvh,19px)}
+ #menu nav :is(button,a){font-size:clamp(14px,2.65dvh,19px)}
  #home{background-position:50% min(0px,calc(38dvh - 81.4vw))}
 }
 @media(orientation:landscape) and (max-height:420px){

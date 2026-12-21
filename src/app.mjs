@@ -1,20 +1,20 @@
-import {response,controlColors,zoneName,sector,plan} from './core/front.mjs'
+import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
 import {cues,description,openingLength,orderAt} from './render/opening.mjs'
 import {fx,quiet,unlock} from './audio/sound.mjs'
 import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs'
-import {map} from './ui/map.mjs'
+import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
+import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs'
 import {brush,rankBrush,clearBrush} from './ui/brush.mjs'
 import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs'
 import {entryTime,entryView} from './core/entry.mjs'
-import {edge,dt,runner,actions,press,release,step,names,dangerRange,threat as sense} from './core/sim.mjs'
+import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs'
 import {openingRecord,runRecord,stallNote} from './core/frames.mjs'
 import {theater} from './render/paint.mjs'
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let recording,runStats,fall,stage,backdropReady=false,hints=true,lastStall=null
 let frameBegin=null,renderBegin,frameEnd
 let mode='home',paused=false,r,t=0,acc=0,last=0,queue=[],held=new Set(),w,h,low=false
-const distanceFormat=new Intl.NumberFormat('ja-JP')
-const metres=n=>distanceFormat.format(Math.floor(Math.max(0,Math.min(edge,n))))+' m'
+const metres=n=>numbers.format(Math.floor(Math.max(0,Math.min(edge,n))))+' m'
 const tale=chronicle($('#tale'),$('#lines'),$('#turnPage'))
 // Contacts are cleared in order. A single frontier per route is sufficient.
 // Keep it separate from the current score and never skip an encounter.
@@ -43,28 +43,47 @@ function previewNext(){
  const action=response[plan[index].k]
  square.style.backgroundColor='#'+controlColors[action].toString(16).padStart(6,'0')
  symbol.setAttribute('href','#'+['roll','jump','back'][action])
- preview.setAttribute('aria-label','次は'+actions[action])
+ preview.setAttribute('aria-label',lang.next+' '+moves()[action])
 }
 let sound=true,ready=false,slow=0,entry=0
 try{sound=localStorage.getItem('sekigahara/sound')!=='off'}catch{}
 function soundLabel(){
  for(const node of [$('.sound'),$('#endSound')]){
   node.innerHTML='<svg><use href="#'+(sound?'audio':'mute')+'"/></svg>'
-  node.setAttribute('aria-label',sound?'音を消す':'音を出す')
+  node.setAttribute('aria-label',sound?lang.mute:lang.unmute)
  }
 }
 function toggle(){sound=!sound;try{localStorage.setItem('sekigahara/sound',sound?'on':'off')}catch{}
  unlock(sound);soundLabel()
 }
 function heading(){
- $('#start').textContent=ready?'出陣':'支度中'
+ $('#start').textContent=ready?lang.start:lang.loading
 }
 function help(){
- dialog('関ヶ原　先陣突破','遊び方','<p><b>手ぶらの百姓が、一か八か大将首を狙う。</b> 誰も斬らずに1,000 mを走り、敵本陣に踏み込めばクリアです。</p><p>攻撃の直前に光る範囲を見て、避け方を選びます。</p><p><b>前転</b>　胸の高さの水色の軌道をくぐる<br><b>ジャンプ</b>　足元の黄色い縁を飛び越える<br><b>下がる</b>　地面の赤い範囲から離れる</p><p>一度避けた攻撃は、次の挑戦から画面上の「次は」にボタンの色と印が出ます。地面や武器の色が光ったら押しましょう。</p><p>赤い範囲を避けるときは、下がるを1回押します。それ以外で後退が合計1秒続くと、背後から斬られます。0.5秒走ると後退時間はリセットされます。再挑戦は毎回、出発地点からです。</p><p>キーボードは ← で後退、空白でジャンプ、→ で前転。</p>',[['戻る',home],['戦場図',()=>chart(help,0)]])
+ const tips=[lang.rollTip,lang.jumpTip,lang.stepTip]
+ dialog(lang.era,lang.how,`<p>${lang.goal}</p>
+  <p>${moves().map((name,i)=>`<b>${name}</b> · ${tips[i]}`).join('<br>')}</p>
+  <p>${lang.learned}</p><p>${lang.risk}</p>
+  <p>← ${lang.step}　${lang.keyboard} · ${lang.jump}　→ ${lang.roll}</p>`,[[lang.back,home]])
 }
-function chart(back,d){
- dialog('関ヶ原','戦場図','<canvas id="map"></canvas>東西 1,000 m　南北 500 m<br>赤い丸は現在地。右から左に進みます。<br>目盛りは125 m間隔。地形と部隊配置は創作です。',[['戻る',back]])
- map($('#map'),d,paused?r?.x:0)
+const originalOrder=$('#bounty').innerHTML
+function translate(){
+ heading();soundLabel()
+ $('#menu .era span').textContent=lang.era
+ $('.premise').replaceChildren(lang.pitch,document.createElement('br'),lang.pitch2)
+ $('#how span').textContent=lang.how
+ $('#share').textContent=lang.share
+ $('#share').href=intent()
+ $('#more span').textContent=lang.more
+ $('#more').href='https://chameleonjp.com/chameleonjp_lab/?lang='+lang.locale
+ for(const el of buttons)el.lastChild.textContent=moves()[el.dataset.key]
+ $('#nextGuide span').textContent=lang.next
+ for(const id of ['#pause','#talePause'])$(id).setAttribute('aria-label',lang.pause)
+ $('#tale').setAttribute('aria-label',lang.legend)
+ $('.legendHead').textContent=lang.legend
+ if(japanese())bounty.innerHTML=originalOrder
+ else bounty.textContent=lang.bounty
+ chargeOrder.textContent=lang.charge
 }
 const buttons=[...document.querySelectorAll('[data-key]')]
 for(const el of buttons){
@@ -77,7 +96,7 @@ function resize(){
  stage?.resize(w,h,low)
 }
 function dialog(era,title,desc,options){
- $('#overlay').hidden=false;$('#eyebrow').textContent=era;$('h2').textContent=title;$('#desc').innerHTML=desc
+ $('article').scrollTop=0;$('#overlay').hidden=false;$('#eyebrow').textContent=era;$('h2').textContent=title;$('#desc').innerHTML=desc
  $('#options').replaceChildren()
  for(let [label,fn] of options){
   let el=document.createElement('button');el.textContent=label
@@ -88,14 +107,12 @@ function dialog(era,title,desc,options){
 const milestone=$('#milestone'),passage=$('#passage')
 // Announce a first crossing only. The simulation's sector never decreases,
 // so neither a retreat nor a resume can replay the signal.
-const shouts=['','先陣を抜けたぞ','弓隊、構え！','騎馬隊が来るぞ',
- '半ばを越えた！','大筒、放て！','竹矢来を抜けろ','本陣は目前ぞ！']
 let shoutUntil=-1
 function signal(){
  const n=r.cp/sector
- if(!shouts[n]||dangerRange(r)||markUntil>r.time)return
+ if(!lang.shouts[n-1]||dangerRange(r)||markUntil>r.time)return
  passage.dataset.stage=String(n)
- passage.innerHTML='<small>'+r.cp+' m</small><strong>'+shouts[n]+'</strong>'
+ passage.innerHTML='<small>'+r.cp+' m</small><strong>'+lang.shouts[n-1]+'</strong>'
  passage.hidden=false
  passage.style.opacity='1'
  shoutUntil=r.time+1.18
@@ -117,14 +134,15 @@ function battleEvent(name,e){
  if(!fifth)return
  passage.hidden=true;shoutUntil=-1
  milestone.dataset.tier=String(Math.floor(r.next/20))
- milestone.innerHTML=brush(r.next)
+ if(japanese())milestone.innerHTML=brush(r.next)
+ else milestone.textContent=lang.praise[r.next/5-1]
  milestone.hidden=false
  milestone.style.opacity='1'
  markUntil=r.time+.93
 }
 function reset(){frameBegin=null;dismissMark();queue=[];held.clear();if(r){r.held=null;r.q=null;if(r.early)r.early.id=null}acc=0;last=0}
 function dismissEnding(){
- tale.reset();$('#gate').hidden=true;$('#goldDust').replaceChildren()
+ clearShare();tale.reset();$('#gate').hidden=true;$('#goldDust').replaceChildren()
 }
 function home(){
  dismissEnding()
@@ -132,14 +150,14 @@ function home(){
  $('#game').classList.remove('opening','cleared','failed','falling','entering');fall=null;entry=0;mode='home';paused=false;reset();r=null;quiet();heading();$('#overlay').hidden=true;$('#home').hidden=false;field.hidden=$('#hud').hidden=true
 }
 function score(){
- return '<div class="score"><div>進行距離<strong>'+metres(r.d)+'</strong></div><div>回避<strong>'+r.next+' 回</strong></div></div>'
+ return `<div class="score"><div>${lang.distance}<strong>${metres(r.d)}</strong></div><div>${lang.dodges}<strong>${evadesText(r.next)}</strong></div></div>`
 }
 function enterCamp(){
  if(!r.entered||r.d<edge||mode!=='run')return
  // Freeze the score at the threshold. Only the presentation clock moves.
  mode='entry';entry=0;queue=[];held.clear();dismissMark()
  $('#game').classList.add('entering')
- $('#gate').innerHTML=clearBrush();$('#gate').hidden=false
+ $('#gate').innerHTML=japanese()?clearBrush():lang.gate;$('#gate').hidden=false
  document.fonts?.load('24px YujiEnding').catch(()=>{})
  quiet(false);fx('finish')
 }
@@ -148,7 +166,8 @@ function victory(){
  $('#game').classList.remove('entering')
  $('#game').classList.add('cleared')
  dismissEnding()
- dialog('本陣突入','クリア！',record(r,metres),[['再出陣',start],['後日譚を読む',reread],['表題へ',home]])
+ prepareShare(r,metres(r.d),true)
+ dialog(lang.gate,lang.win,record(r,metres),[[lang.again,start],[lang.send,shareResult],[lang.story,reread],[lang.home,home]])
  const dust=$('#goldDust')
  for(let j=0;j<32;j++){
   const leaf=document.createElement('i')
@@ -192,18 +211,17 @@ function start(){
  reset();unlock(sound);fx('battle',retry?openingLength:0);paint()
 }
 function pausePanel(){
- dialog('関ヶ原','一時停止',(mode==='opening'?'開戦　'+description(t)+'<br>':'')+score(),[
- ['再開',()=>{if(document.hidden)return
+ dialog(lang.era,lang.pause,(mode==='opening'?description(t)+'<br>':'')+score(),[
+ [lang.resume,()=>{if(document.hidden)return
  reset();paused=false;$('#overlay').hidden=true;unlock(sound);if(mode==='entry')fx('resumeFinish',entry)
  else if(mode==='opening'||mode==='run')fx('battle',mode==='opening'?t:openingLength+r.time)
  if(mode==='entry'&&entry>=entryTime)tale.show(entry)
  paint()}],
- [sound?'消音':'音を出す',()=>{toggle();quiet();pausePanel()}],
- [hints?'攻撃範囲を隠す':'攻撃範囲を表示',()=>{hints=!hints;pausePanel()}],
- ['戦場図',()=>chart(pausePanel,r.d)],
- ...(lastStall?[['自動停止の記録',()=>dialog('関ヶ原','直近の自動停止',lastStall,[['戻る',pausePanel]])]]:[]),
- ...(mode!=='opening'?[['走行の記録',()=>dialog('関ヶ原','走行の記録',score()+runStats.report(),[['戻る',pausePanel]])]]:[]),
- ['開戦の記録',()=>dialog('関ヶ原','開戦の記録',recording.report(),[['戻る',pausePanel]])],['表題へ',home]])
+ [sound?lang.mute:lang.unmute,()=>{toggle();quiet();pausePanel()}],
+ [hints?lang.hide:lang.show,()=>{hints=!hints;pausePanel()}],
+ ...(lastStall?[[lang.stall,()=>dialog(lang.era,lang.stall,lastStall,[[lang.back,pausePanel]])]]:[]),
+ ...(mode!=='opening'?[[lang.runStats,()=>dialog(lang.era,lang.runStats,score()+runStats.report(),[[lang.back,pausePanel]])]]:[]),
+ [lang.openingStats,()=>dialog(lang.era,lang.openingStats,recording.report(),[[lang.back,pausePanel]])],[lang.home,home]])
 }
 function pause(){
  if(mode==='failed'||mode==='done'){quiet();return}
@@ -218,9 +236,12 @@ function finishFall(){
  $('#game').classList.remove('falling')
  $('#game').classList.add('failed')
  // A single retrospective tip, only after defeat. No advance cue or change to timing.
- const tip=['水色の軌道は前転でくぐる','黄色い縁はジャンプで越える','赤い範囲が出たら一度下がる'][response[r.hit.k]]
- const why=r.hit.rear?'赤い範囲の外で、後退が1秒に達しました。<br>':hints&&tip?'<b class="lesson">'+tip+'</b>':''
- dialog(r.hit.rear?'背後からの一撃':r.hit.wrong?'回避動作が違います':'回避失敗',r.hit.rear?'ゲームオーバー':names[r.hit.k],rankBrush(r.next)+score()+why,[['再挑戦',start],['表題へ',home]])
+ const tip=[lang.rollTip,lang.jumpTip,lang.stepTip][response[r.hit.k]]
+ const why=r.hit.rear?lang.rearNote:hints&&tip?'<b class="lesson">'+tip+'</b>':''
+ const title=japanese()?rankBrush(r.next):'<strong class="rank">'+rank(r.next)+'</strong>'
+ prepareShare(r,metres(r.d),false)
+ dialog(r.hit.rear?lang.rear:r.hit.wrong?lang.wrong:lang.fail,r.hit.rear?lang.lost:lang.attacks[r.hit.k],title+score()+why,
+  [[lang.retry,start],[lang.send,shareResult],[lang.home,home]])
  fx('result',r.next)
 }
 function update(){
@@ -289,11 +310,11 @@ function paint(){
  battleCry(intro?t:0)
  const metre=intro?-1:Math.floor(r.d),count=intro?-1:r.next
  if(intro||metre!==lastMetre){
-  label(where,intro?'慶長五年　関ヶ原':zoneName(metre)+'　残り '+metres(edge-metre))
-  label(distance,intro?description(t):'進行 '+metres(metre))
+  label(where,intro?lang.era:lang.zones[laneAt(metre)]+' · '+lang.left+' '+metres(edge-metre))
+  label(distance,intro?description(t):lang.distance+' '+metres(metre))
   lastMetre=metre
  }
- if(intro||count!==lastCount){label(evades,intro?'':'回避 '+count+' 回');lastCount=count}
+ if(intro||count!==lastCount){label(evades,intro?'':lang.dodges+' '+evadesText(count));lastCount=count}
  // One step is less than a CSS pixel even on a wide HUD.
  const gauge=Math.round((intro?t/openingLength:r.d/edge)*320)
  if(gauge!==lastGauge){meter.style.transform='scaleX('+gauge/320+')';lastGauge=gauge}
@@ -392,10 +413,10 @@ window.onresize=()=>{if(mode!=='done'&&!(mode==='entry'&&entry>=entryTime)&&(w>h
 $('#turnPage').onclick=turnLeaf
 $('#talePause').onclick=pause
 $('#endSound').onclick=()=>{if(mode==='done'){toggle();if(sound)fx('triumph')}}
-$('#start').onclick=()=>start();$('#chart').onclick=()=>chart(home,0);$('#pause').onclick=pause
-$('.sound').onclick=toggle;soundLabel()
+$('#start').onclick=()=>start();$('#pause').onclick=pause
+$('.sound').onclick=toggle;setupLanguage(translate)
 $('#how').onclick=help
-field.addEventListener('webglcontextlost',e=>{e.preventDefault();if(mode==='done'||mode==='entry'&&entry>=entryTime)return;pause();dialog('関ヶ原','描画を中断しました','復旧しない場合は再読込してください。',[['再読込',()=>location.reload()]])})
+field.addEventListener('webglcontextlost',e=>{e.preventDefault();if(mode==='done'||mode==='entry'&&entry>=entryTime)return;pause();dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])})
 field.addEventListener('webglcontextrestored',()=>{resize();paint();if(paused)pausePanel()})
 resize();home()
 try{
@@ -407,7 +428,7 @@ try{
  // the GPU to finish. Two animation callbacks alone do not mean uploads finished.
  field.hidden=false
  stage=theater(field,imgs);low=stage.economy;resize()
- $('#start').textContent='出陣準備中'
+ $('#start').textContent=lang.loading
  const line=runner()
  // Build the warning mesh, volley and arrow trails on an isolated runner.
  // Nothing from this instance can advance the game or trigger sound/input.
@@ -463,4 +484,4 @@ try{
  if(audioReady)await Promise.race([Promise.all([audioReady,orderFont]),new Promise(resolve=>setTimeout(resolve,750))])
  ready=true;$('#start').disabled=false;heading()
  requestAnimationFrame(loop)
-}catch(err){console.error(err);dialog('関ヶ原','読込に失敗しました','WebGL 2 に対応したブラウザで開いてください。',[['再読込',()=>location.reload()]])}
+}catch(err){console.error(err);dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])}
