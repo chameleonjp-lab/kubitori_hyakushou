@@ -1,0 +1,17 @@
+import ja from './ja.mjs'
+import en from './en.mjs'
+import es from './es.mjs'
+import ptBR from './pt-BR.mjs'
+import zhHans from './zh-Hans.mjs'
+import fr from './fr.mjs'
+import de from './de.mjs'
+import ko from './ko.mjs'
+import ru from './ru.mjs'
+import it from './it.mjs'
+import zhHant from './zh-Hant.mjs'
+import id from './id.mjs'
+import tr from './tr.mjs'
+import vi from './vi.mjs'
+import th from './th.mjs'
+
+export const languages=[ja,en,es,ptBR,zhHans,fr,de,ko,ru,it,zhHant,id,tr,vi,th]

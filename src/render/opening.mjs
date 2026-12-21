@@ -1,3 +1,4 @@
+import {lang} from '../i18n/index.mjs'
 import {activeRange} from './upload.mjs'
 // The two lines fire across the same ground as the chase. A clock local to
 // the opening ends exactly at the first simulation pose of the skirmish.
@@ -18,7 +19,7 @@ export function cues(t,previous,fx){
  if(t>charge&&Math.floor(t*6)>Math.floor(previous*6))fx('charge',sin(t*5))
 }
 export function description(t){
- return t<.42?'両軍布陣':t<1.46?'矢合わせ':t<call?'砲撃':t<charge?'法螺貝':t<7.9?'両軍出撃':'先陣へ'
+ return lang.phases[t<.42?0:t<1.46?1:t<call?2:t<charge?3:t<7.9?4:5]
 }
 export function arrows(parent,capacity=88){
  const geom=new T.CylinderGeometry(.014,.015,1,4)

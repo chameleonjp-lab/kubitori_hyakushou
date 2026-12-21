@@ -1,7 +1,7 @@
 // 絵巻　The gate freezes the run. This clock is only for the two leaves
 // of the chronicle and the change of music on opening the record.
 import {entryTime} from '../core/entry.mjs'
-import {resultTitle} from './brush.mjs'
+import {lang,japanese,rank,count} from '../i18n/index.mjs'
 
 export const secondLeaf=12, celebration=24
 export const leaves=[
@@ -29,6 +29,7 @@ export function chronicle(root,copy,advance){
  const motion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
  let page=-1,letters=[],index=0
  function reset(){
+  copy.removeAttribute('aria-label')
   root.hidden=true;page=-1;letters=[];index=0
   copy.replaceChildren()
  }
@@ -39,8 +40,21 @@ export function chronicle(root,copy,advance){
    page=next;index=0;letters=[]
    copy.replaceChildren()
    root.dataset.page=String(page+1)
-   advance.textContent=page?'戦績へ':'次へ'
-   for(const [delay,line] of leaves[page]){
+   advance.textContent=page?lang.results:lang.page
+   if(!japanese()){
+    const text=lang.leaves[page]
+    const tokens=Intl.Segmenter
+     ?Array.from(new Intl.Segmenter(lang.locale,{granularity:'word'}).segment(text),s=>s.segment)
+     :text.split(/(\s+)/)
+    copy.setAttribute('aria-label',text)
+    tokens.forEach((token,i)=>{
+     const glyph=document.createElement('span')
+     glyph.textContent=token
+     glyph.setAttribute('aria-hidden','true')
+     copy.append(glyph)
+     letters.push({glyph,at:.2+i*(page?9:7)/tokens.length})
+    })
+   }else for(const [delay,line] of leaves[page]){
     const column=document.createElement('span')
     column.className='column'
     column.setAttribute('aria-label',line)
@@ -62,12 +76,15 @@ export function chronicle(root,copy,advance){
  }
  return {reset,show}
 }
-export function record(r,metres){
+export function formatTime(r){
  const ticks=Math.floor(r.time*100+.0001)
  const two=x=>String(x).padStart(2,'0')
- const clock=Math.floor(ticks/6000)+'分'+two(Math.floor(ticks/100)%60)+'秒'+two(ticks%100)
- return '<div class="honour"><span>称号</span>'+resultTitle(r.next)+'</div>'+
-  '<div class="tally"><div>踏破距離<strong>'+metres(r.d)+'</strong></div>'+
-  '<div>回避<strong>'+r.next+' 回</strong></div></div>'+
-  '<div class="timeTaken">突破時間 <strong>'+clock+'</strong></div>'
+ const m=Math.floor(ticks/6000),s=two(Math.floor(ticks/100)%60),cs=two(ticks%100)
+ return japanese()?`${m}分${s}秒${cs}`:`${m}:${s}.${cs}`
+}
+export function record(r,metres){
+ return `<div class="honour"><span>${lang.rank}</span>${rank(r.next)}</div>
+  <div class="tally"><div>${lang.distance}<strong>${metres(r.d)}</strong></div>
+  <div>${lang.dodges}<strong>${count(r.next)}</strong></div></div>
+  <div class="timeTaken">${lang.time} <strong>${formatTime(r)}</strong></div>`
 }

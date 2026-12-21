@@ -3,17 +3,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#21170e">
-<title>首獲り百姓｜関ヶ原</title>
+<title>首取り百姓 | Running Farmer</title>
+<meta name="description" content="丸腰で関ヶ原を駆け抜けろ！ 矢の雨と騎馬をかわし、1,000m先の敵本陣へ。">
+<link rel="canonical" href="https://chameleonjp.com/kubitori_hyakushou/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chameleonjp.com/kubitori_hyakushou/">
+<meta property="og:title" content="首取り百姓 | Running Farmer">
+<meta property="og:description" content="丸腰で関ヶ原を駆け抜けろ！ 矢の雨と騎馬をかわし、1,000m先の敵本陣へ。">
+<meta property="og:image" content="https://chameleonjp.com/kubitori_hyakushou/assets/images/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:alt" content="首取り百姓 — Running Farmer">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="首取り百姓 | Running Farmer">
+<meta name="twitter:description" content="丸腰で関ヶ原を駆け抜けろ！ 矢の雨と騎馬をかわし、1,000m先の敵本陣へ。">
+<meta name="twitter:image" content="https://chameleonjp.com/kubitori_hyakushou/assets/images/share.jpg">
+<meta name="twitter:image:alt" content="首取り百姓 — Running Farmer">
 <link rel="preload" href="./assets/fonts/orders.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="./styles/style.css">
 <link rel="stylesheet" href="./styles/ending.css">
+<link rel="stylesheet" href="./styles/language.css">
 <body>
 <svg style="position:absolute;width:0;height:0" xmlns="http://www.w3.org/2000/svg">
 <defs>
 <symbol id="audio" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
 <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
 <symbol id="scroll" viewBox="0 0 24 24"><path d="M3 18V5a2 2 0 012-2h14a2 2 0 010 4h-2m0-4v16a2 2 0 002 2H5a2 2 0 110-4h16v2a2 2 0 01-2 2M7 8h6m-6 4h4"/></symbol>
-<symbol id="katana" viewBox="0 0 24 24"><path d="M3 21l5-5m-3-2 5 5M7 15Q15 9 20 2q1 6-11 15M3 2q-1 4 5 9m-5-9 8 7m3 5 3 3m-3 2 5-5m-3 2 5 5"/></symbol>
 <symbol id="back" viewBox="0 0 32 32"><path d="M14 8l-9 8 9 8m12-16-9 8 9 8"/></symbol>
 <symbol id="jump" viewBox="0 0 32 32"><circle cx="20" cy="5" r="3"/><path d="M26 2l-4 10-6-2-6 9 8-2 5 6M16 10l-8 2-3 5m5 2 1 6H4"/></symbol>
 <symbol id="roll" viewBox="0 0 32 32"><path d="M27 13a11 11 0 1 0-1 10M20 10l7 4 2-8"/><circle cx="19" cy="20" r="2.6"/><path d="M11 19q-2-9 5-7l2 3-6 2"/></symbol>
@@ -21,13 +37,18 @@
 <main id="game">
 <canvas id="field" hidden></canvas>
 <section id="home">
+<label id="locale"><span aria-hidden="true">🌏language ▾</span><select aria-label="Language" lang="en"></select></label>
 <div id="menu">
-<div class="era"><i></i>関ヶ原　先陣突破<i></i></div>
-<h1><img alt="首獲り百姓" src="./assets/images/calligraphy.webp"></h1>
+<div class="era"><i></i><span>関ヶ原　先陣突破</span><i></i></div>
+<h1><img alt="首獲り百姓" src="./assets/images/calligraphy.webp"><span lang="en">Running Farmer</span></h1>
 <p class="premise">手ぶらの百姓、狙うは大将首。<br>一か八か、敵本陣へ。</p>
 <div class="choices">
 <button id="start" class="brush" disabled>支度中</button>
-<nav><button id="how"><svg><use href="#scroll"/></svg>遊び方</button><button id="chart"><svg><use href="#katana"/></svg>戦場図</button></nav>
+<nav>
+ <button id="how"><svg aria-hidden="true"><use href="#scroll"/></svg><span>遊び方</span></button>
+ <a id="share" target="_blank" rel="noopener noreferrer">Xでシェア</a>
+ <a id="more"><span>その他のゲーム</span><span aria-hidden="true">↗</span></a>
+</nav>
 </div>
 </div>
 <button class="sound round" aria-label="音を消す"></button>
@@ -66,6 +87,14 @@
 <div id="goldDust" aria-hidden="true"></div>
 <button id="endSound" class="round" aria-label="音を消す"></button>
 </section>
+<dialog id="shareSheet" aria-labelledby="shareTitle">
+ <h2 id="shareTitle"></h2>
+ <img width="1200" height="630" alt="">
+ <p role="status"></p>
+ <div><button id="copy"></button><a id="save" download="running-farmer.png"></a></div>
+ <a id="post" target="_blank" rel="noopener noreferrer"></a>
+ <form method="dialog"><button id="closeShare"></button></form>
+</dialog>
 </main>
 <script type="module" src="./src/app.mjs"></script>
 </body></html>
