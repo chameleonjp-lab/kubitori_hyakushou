@@ -1,0 +1,57 @@
+import {activeRange} from './upload.mjs'
+// Instance every shaft and its fletching, including arrows left in the earth.
+import * as T from '../../vendor/three/three.mjs'
+import {arrows} from './opening.mjs'
+import {arrowPose,clamp} from '../core/sim.mjs'
+import {V} from './land.mjs'
+const up=V(0,1,0)
+const {sin}=Math
+export function barrage(scene){
+ const flight=arrows(scene,512)
+ const sparks=new T.InstancedMesh(new T.OctahedronGeometry(1),new T.MeshBasicMaterial({color:0xff7721}),512)
+ const glow=new T.InstancedMesh(new T.OctahedronGeometry(1),new T.MeshBasicMaterial({color:0xffdc77}),512)
+ for(let m of [sparks,glow]){m.frustumCulled=false;scene.add(m)}
+ const lines=new T.BufferGeometry(),points=new T.BufferAttribute(new Float32Array(512*6),3)
+ lines.setAttribute('position',points)
+ const trails=new T.LineSegments(lines,new T.LineBasicMaterial({color:0xffedb8,transparent:true,opacity:.46,depthWrite:false}))
+ trails.frustumCulled=false;scene.add(trails)
+ const obj=new T.Object3D(),v=V(),p=new Float64Array(6)
+ return function draw(r,dust,start){
+  let streaks=0
+  flight.count=sparks.count=glow.count=0
+  if(!start)for(const e of r.shots){
+   if(!e.arrows)continue
+   for(let i=0;i<e.arrows.length;i++){
+    const a=e.arrows[i]
+    if(flight.count>=512||!arrowPose(a,e.age,p))continue
+    const dx=p[3]-p[0],dy=p[4]-p[1],dz=p[5]-p[2]
+    const air=e.age<a.arrival,age=e.age-a.arrival
+    // Shorten only embedded shafts between the tracking camera and
+    // the fallen farmer. Flying arrows still use the original trajectory.
+    const clear=r.defeated&&!air&&p[2]<r.d+.38&&Math.abs(p[0]-r.x)<1.78
+     ?1-.85*clamp(r.defeated.f.age/.44):1
+    const length=air?1.16:clear*(1-.24*clamp(age*6))
+    obj.position.set(p[0]+.45*clear*dx,p[1]+.45*clear*dy,-p[2]-.45*clear*dz)
+    obj.quaternion.setFromUnitVectors(up,v.set(-dx,-dy,dz).normalize())
+    obj.scale.set(1.38,length,1.38);obj.updateMatrix();flight.setMatrixAt(flight.count++,obj.matrix)
+    if(air){
+     const tail=a.rain?1.38:1.92
+     points.setXYZ(streaks++,p[3],p[4],-p[5])
+     points.setXYZ(streaks++,p[3]+tail*dx,p[4]+tail*dy,-p[5]-tail*dz)
+    }else if(a.rain&&age<.27&&i%4===0)dust(a.x,a.ground+.06+age*.54,-a.d,.056+age*.48)
+    if(e.k===13&&(air||age<1.6)){
+     const s=(air?.061:.084)*(1+.27*sin(i*12.55+r.time*34))*(1-clamp((age-1.2)*2.5))
+     if(!air)obj.rotation.set(0,0,sin(i+r.time*5)*.15)
+     obj.position.set(p[0]+dx*.09,p[1]+dy*.09,-p[2]-dz*.09)
+     obj.scale.set(s,s*3.7,s);obj.updateMatrix();sparks.setMatrixAt(sparks.count++,obj.matrix)
+     obj.scale.set(.74*s,2.2*s,.74*s);obj.position.y+=s*.78;obj.updateMatrix();glow.setMatrixAt(glow.count++,obj.matrix)
+    }
+   }
+  }
+  for(const m of [flight,sparks,glow]){
+   m.visible=m.count>0
+   if(m.visible)activeRange(m.instanceMatrix,m.count)
+  }
+  lines.setDrawRange(0,streaks);trails.visible=streaks>0;activeRange(points,streaks)
+ }
+}
