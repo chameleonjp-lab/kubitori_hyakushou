@@ -16,6 +16,8 @@ for(const tag of ['og:image','twitter:image']){
 assert(html.includes('rel="canonical" href="'+gameURL+'"'))
 assert(html.includes('summary_large_image'))
 assert(!html.includes('戦場図'))
+assert.match(html, /id="share"[^>]*>Xにシェア<\/a>/)
+assert.equal(languages.find(l=>l.locale==='ja').share,'Xにシェア')
 for(const id of ['share','post']){
  // A link must remain usable inside a WebView with no popup support.
  const anchor=html.match(new RegExp('<a id="'+id+'"[^>]*>'))[0]
