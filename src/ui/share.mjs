@@ -1,4 +1,6 @@
 import {lang,rank,count} from '../i18n/index.mjs'
+import {cardKey} from './score-link.mjs'
+import {shareLabels} from '../i18n/share.mjs'
 import {formatTime} from './ending.mjs'
 
 export const gameURL='https://chameleonjp.com/kubitori_hyakushou/'
@@ -9,10 +11,15 @@ export function message(result){
  return [lang.challenge+' '+(won?lang.win:lang.lost),title,
   [distance,lang.dodges+' '+dodges,...(won?[time]:[])].join(' · '),hashtag].join('\n')
 }
+export function shareURL(result){
+ if(!result)return gameURL
+ const key=cardKey(result.metres,result.evades,result.won)
+ return gameURL+'r/'+key+'.html'
+}
 export function intent(result){
  const url=new URL('https://x.com/intent/tweet')
  url.searchParams.set('text',message(result))
- url.searchParams.set('url',gameURL)
+ url.searchParams.set('url',shareURL(result))
  return url.href
 }
 
@@ -75,7 +82,8 @@ export function clearShare(){
 // Finish PNG encoding before a tap, so WebKit still has transient activation.
 export function prepareShare(r,distance,won){
  clearShare()
- const result={distance,dodges:count(r.next),time:formatTime(r),title:rank(r.next),won}
+ const result={metres:Math.floor(r.d),evades:r.next,distance,dodges:count(r.next),
+  time:formatTime(r),title:rank(r.next),won}
  current=result
  result.ready=renderCard(result).then(blob=>{
   if(current!==result)return
@@ -87,9 +95,9 @@ export function prepareShare(r,distance,won){
 export async function shareResult(){
  const result=current
  if(!result)return
- const text=message(result)+'\n'+gameURL
- // The X link is a direct, same-window navigation. Keep file sharing a
- // separate tap: some in-app browsers advertise Web Share but never open it.
+ const text=message(result)+'\n'+shareURL(result)
+ const labels=shareLabels(lang.locale)
+ // The direct link stays available even if the WebView's native sheet stalls.
  const sheet=element('shareSheet'),img=sheet.querySelector('img'),note=sheet.querySelector('p')
  const copy=element('copy'),save=element('save'),post=element('post'),native=element('imageShare')
  element('shareTitle').textContent=lang.send
@@ -101,22 +109,33 @@ export async function shareResult(){
  // The composer also works if image encoding is still pending or fails.
  await result.ready
  if(current!==result||!sheet.open||!result.url)return
- note.textContent=lang.attach
+ copy.hidden=!(result.blob&&navigator.clipboard?.write&&globalThis.ClipboardItem)
+ const preview=copy.hidden?lang.failed:labels.preview
+ note.textContent=preview
  img.src=save.href=result.url
  img.alt=message(result);save.textContent=lang.save
  img.hidden=save.hidden=false
  const data={files:[result.file],text}
  try{
-  if(result.file&&navigator.share&&navigator.canShare?.(data)){
-   native.textContent=lang.image
+  // A text-only implementation can accept {files, text} while ignoring files.
+  // Probe files alone first and pass the prepared PNG in the actual tap.
+  if(result.file&&navigator.share&&navigator.canShare?.({files:data.files})&&navigator.canShare(data)){
+   native.textContent=lang.share
    native.hidden=false
+   post.textContent=labels.composer
+   note.textContent=labels.choose
    native.onclick=async()=>{
     try{await navigator.share(data)}
-    catch(error){if(current===result&&error?.name!=='AbortError')note.textContent=lang.failed}
+    catch(error){
+     if(current!==result||error?.name==='AbortError')return
+     // Never navigate on cancellation or error. Let the player choose X.
+     native.hidden=true
+     post.textContent=lang.share
+     note.textContent=preview
+    }
    }
   }
  }catch{}
- copy.hidden=!(result.blob&&navigator.clipboard?.write&&globalThis.ClipboardItem)
  copy.textContent=lang.copy
  copy.onclick=async()=>{
   try{
