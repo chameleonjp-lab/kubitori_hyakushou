@@ -4,6 +4,9 @@
 h1 span{display:none}
 nav{flex-wrap:wrap;margin-top:1.3dvh;gap:8px}
 #shareSheet a{color:inherit}
+#share,#post,#shareSheet p{-webkit-touch-callout:default}
+#shareSheet p{-webkit-user-select:text;user-select:text}
+#shareSheet #imageShare{width:94%;margin-top:6px;border:1px solid #e3b35c88}
 nav a,#shareSheet a{text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:.5em;touch-action:manipulation}
 nav #more{flex-basis:100%;min-height:42px;background:linear-gradient(90deg,transparent,#1a1009f5 26%,#1a1009f5 74%,transparent);box-shadow:none;border:none;color:#ffe5ac}
 #more span:last-child{font:20px Georgia;color:#f6c475}
