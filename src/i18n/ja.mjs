@@ -7,7 +7,7 @@ export default {
   "start": "出陣",
   "loading": "支度中",
   "how": "遊び方",
-  "share": "Xでシェア",
+  "share": "Xにシェア",
   "more": "その他のゲーム",
   "back": "戻る",
   "mute": "音を消す",
