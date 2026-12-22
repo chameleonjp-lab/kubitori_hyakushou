@@ -4,7 +4,7 @@ import {shareHint} from '../i18n/share.mjs?v=direct1'
 import {formatTime} from './ending.mjs'
 
 export const gameURL='https://chameleonjp.com/kubitori_hyakushou/'
-const hashtag='#首取り百姓'
+const hashtag='#首獲り百姓'
 export function message(result){
  if(!result)return lang.promo+'\n'+hashtag
  const {won,distance,dodges,title,time}=result
@@ -14,7 +14,7 @@ export function message(result){
 export function shareURL(result){
  if(!result)return gameURL
  const key=cardKey(result.metres,result.evades,result.won)
- return gameURL+'r/'+key+'.html'
+ return gameURL+'r/'+key+'.html?v=title1'
 }
 export function intent(result){
  const url=new URL('https://x.com/intent/tweet')

@@ -43,7 +43,7 @@ try{
    g.fillStyle=c
    g.fillText(s,x,y,max)
   }
-  text('首取り百姓',42,66,25,cream,151)
+  text('首獲り百姓',42,66,25,cream,151)
   text('Running Farmer',196,65,19,gold,191)
   for(const y of [87,224,332]){
    g.fillStyle='#af8348';g.fillRect(44,y,340,1)
