@@ -1,6 +1,6 @@
 import {lang,rank,count} from '../i18n/index.mjs'
 import {cardKey} from './score-link.mjs'
-import {shareLabels} from '../i18n/share.mjs'
+import {shareHint} from '../i18n/share.mjs?v=direct1'
 import {formatTime} from './ending.mjs'
 
 export const gameURL='https://chameleonjp.com/kubitori_hyakushou/'
@@ -65,14 +65,33 @@ async function renderCard(result){
  return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG')),'image/png'))
 }
 
+// The X link always opens the composer, even if an embedded browser
+// identifies as Safari. Only the optional system file action depends on this.
+export function fromX(ua,referrer){
+ if(/\b(?:Twitter(?:Android|iOS)?|X(?:Android|iOS| for (?:iPhone|iPad|Android)))\b/i.test(ua))return true
+ if(!referrer)return false
+ try{
+  const {protocol,hostname}=new URL(referrer)
+  if(protocol==='android-app:')return hostname==='com.twitter.android'
+  return /Android|iPhone|iPad|Mobile/i.test(ua)&&/(^|\.)(?:x\.com|twitter\.com|t\.co)$/i.test(hostname)
+ }catch{return false}
+}
+
 let current=null
 const element=id=>document.getElementById(id)
+function supportsPngCopy(){
+ try{
+  return Boolean(navigator.clipboard?.write&&globalThis.ClipboardItem&&
+   (typeof ClipboardItem.supports!=='function'||ClipboardItem.supports('image/png')))
+ }catch{return false}
+}
 export function clearShare(){
  if(!current)return
  const sheet=element('shareSheet')
  if(sheet.open)sheet.close()
  sheet.querySelector('img').removeAttribute('src')
  element('save').removeAttribute('href')
+ element('post').onclick=null
  element('copy').onclick=null
  element('imageShare').onclick=null
  if(current.url)URL.revokeObjectURL(current.url)
@@ -96,51 +115,76 @@ export async function shareResult(){
  const result=current
  if(!result)return
  const text=message(result)+'\n'+shareURL(result)
- const labels=shareLabels(lang.locale)
- // The direct link stays available even if the WebView's native sheet stalls.
  const sheet=element('shareSheet'),img=sheet.querySelector('img'),note=sheet.querySelector('p')
  const copy=element('copy'),save=element('save'),post=element('post'),native=element('imageShare')
  element('shareTitle').textContent=lang.send
  element('closeShare').textContent=lang.back
- post.textContent=lang.share;post.href=intent(result)
+ post.textContent=lang.share;post.href=intent(result);post.onclick=null
  img.hidden=copy.hidden=save.hidden=native.hidden=true
- note.textContent=text
+ note.textContent=lang.attach
  if(!sheet.open)sheet.showModal()
  // The composer also works if image encoding is still pending or fails.
  await result.ready
  if(current!==result||!sheet.open||!result.url)return
- copy.hidden=!(result.blob&&navigator.clipboard?.write&&globalThis.ClipboardItem)
- const preview=copy.hidden?lang.failed:labels.preview
- note.textContent=preview
+ const canCopy=supportsPngCopy()
+ copy.hidden=!canCopy
+ note.textContent=canCopy?shareHint(lang.locale):lang.failed
  img.src=save.href=result.url
  img.alt=message(result);save.textContent=lang.save
  img.hidden=save.hidden=false
- const data={files:[result.file],text}
- try{
-  // A text-only implementation can accept {files, text} while ignoring files.
-  // Probe files alone first and pass the prepared PNG in the actual tap.
-  if(result.file&&navigator.share&&navigator.canShare?.({files:data.files})&&navigator.canShare(data)){
-   native.textContent=lang.share
-   native.hidden=false
-   post.textContent=labels.composer
-   note.textContent=labels.choose
-   native.onclick=async()=>{
-    try{await navigator.share(data)}
-    catch(error){
-     if(current!==result||error?.name==='AbortError')return
-     // Never navigate on cancellation or error. Let the player choose X.
-     native.hidden=true
-     post.textContent=lang.share
-     note.textContent=preview
+ if(!fromX(navigator.userAgent,document.referrer)&&result.file&&navigator.share){
+  const data={files:[result.file],text}
+  try{
+   // Some browsers accept text and silently ignore files.
+   if(navigator.canShare?.({files:data.files})&&navigator.canShare(data)){
+    native.textContent=lang.image
+    native.hidden=false
+    native.onclick=async()=>{
+     try{await navigator.share(data)}
+     catch(error){
+      if(current!==result||error?.name==='AbortError')return
+      native.hidden=true
+      post.onclick=null
+      note.textContent=lang.failed
+     }
     }
    }
-  }
- }catch{}
+  }catch{}
+ }
+ if(!canCopy)return
  copy.textContent=lang.copy
+ // X web intents accept a URL and text only. Put the exact preview PNG
+ // on the clipboard within the tap, before the WebView starts navigating.
+ const writeImage=()=>navigator.clipboard.write([new ClipboardItem({'image/png':result.blob})])
  copy.onclick=async()=>{
   try{
-   await navigator.clipboard.write([new ClipboardItem({'image/png':result.blob})])
+   await writeImage()
    if(current===result)note.textContent=lang.copied
   }catch{if(current===result)note.textContent=lang.failed}
+ }
+ let pending=false
+ post.onclick=async event=>{
+  if(event.button||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return
+  event.preventDefault()
+  if(pending)return
+  pending=true
+  const handler=post.onclick
+  let timer
+  try{
+   // A WebView may expose the clipboard API but never settle the write.
+   await Promise.race([writeImage(),new Promise((_,reject)=>{timer=setTimeout(reject,1200)})])
+  }catch{
+   // Never suggest pasting a stale clipboard. Allow saving the image first,
+   // then use the same button as an ordinary same-window composer link.
+   if(current===result&&handler===post.onclick){
+    post.onclick=null
+    note.textContent=lang.failed
+   }
+   return
+  }finally{
+   clearTimeout(timer)
+   pending=false
+  }
+  if(current===result&&sheet.open&&handler===post.onclick)location.assign(post.href)
  }
 }

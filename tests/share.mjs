@@ -4,8 +4,8 @@ import {languages} from '../src/i18n/catalog.mjs'
 import {lang,rank,setLocale} from '../src/i18n/index.mjs'
 import {spawnSync} from 'node:child_process'
 import {cards,cardKey} from '../src/ui/score-link.mjs'
-import {shareLabels} from '../src/i18n/share.mjs'
-import {gameURL,intent,message,shareURL} from '../src/ui/share.mjs'
+import {shareHint} from '../src/i18n/share.mjs'
+import {gameURL,intent,message,shareURL,fromX,prepareShare,shareResult,clearShare} from '../src/ui/share.mjs'
 import {record,formatTime} from '../src/ui/ending.mjs'
 import {description} from '../src/render/opening.mjs'
 import {total} from '../src/core/front.mjs'
@@ -28,6 +28,17 @@ for(const id of ['share','post']){
  assert.doesNotMatch(anchor,/onclick|_blank/)
 }
 assert.match(html,/id="imageShare" hidden/)
+for(const ua of ['Twitter for iPhone','TwitterAndroid/10.5','X for iPad','Twitter/10.2','XAndroid']){
+ assert(fromX(ua,''))
+}
+const ios='Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Mobile/15E148 Safari/604.1'
+for(const source of ['https://t.co/x','https://x.com/','https://mobile.twitter.com/','android-app://com.twitter.android/']){
+ assert(fromX(ios,source))
+}
+for(const source of ['','not a URL','https://notx.com','https://x.com.example.org','https://example.org/?x.com']){
+ assert(!fromX(ios,source))
+}
+assert(!fromX('Mozilla/5.0 (Macintosh; Intel Mac OS X) Safari/605.1.15','https://x.com/'))
 const image=readFileSync(new URL('../assets/images/share.jpg',import.meta.url))
 assert.equal(image.readUInt16BE(),0xffd8)
 assert.equal(new Set(languages.map(l=>l.locale)).size,15)
@@ -53,7 +64,7 @@ for(const item of languages){
   const path=!result?'':result.won?'r/clear.html':'r/13-0.html'
   assert.equal(post.searchParams.get('url'),gameURL+path)
   assert.equal(shareURL(result),gameURL+path)
-  assert(shareLabels(item.locale).composer.includes('X'))
+  assert(shareHint(item.locale).includes('X'))
   const body=post.searchParams.get('text')
   assert.equal(message(result),body)
   assert.equal(body.match(/#首取り百姓/g)?.length,1)
@@ -90,3 +101,43 @@ for(const {key} of cards()){
  assert.equal(raw.readUInt16BE(offset-2),0xffd9)
 }
 assert.equal(offset,raw.length)
+
+// An embedded browser can advertise native file sharing. The only X button
+// must still use the result intent and copy the rendered PNG before leaving.
+const elements={},actions=[]
+const png=new Blob(['score'],{type:'image/png'})
+const context=new Proxy({measureText:()=>({width:10}),createLinearGradient:()=>({addColorStop(){}})},
+ {get:(target,key)=>target[key]??(()=>{})})
+globalThis.Image=class {async decode(){throw Error('offline')}}
+globalThis.ClipboardItem=class {constructor(items){this.png=items['image/png']}}
+globalThis.document={
+ referrer:'https://t.co/example',
+ getElementById:id=>elements[id]??={removeAttribute(){}},
+ createElement:()=>({getContext:()=>context,toBlob:cb=>cb(png)})
+}
+globalThis.location={assign:href=>actions.push(href)}
+Object.defineProperty(globalThis,'navigator',{configurable:true,value:{
+ userAgent:'Twitter for iPhone',canShare:()=>true,share:()=>actions.push('unexpected native share'),
+ clipboard:{async write([item]){await Promise.resolve();actions.push(item.png)}}
+}})
+const sheet=elements.shareSheet={
+ querySelector:document.getElementById,
+ showModal(){this.open=true},close(){this.open=false}
+}
+prepareShare({d:13.2,next:0,time:2.1},'13 m',false)
+await shareResult()
+assert.equal(elements.post.textContent,'Xにシェア')
+assert(elements.imageShare.hidden)
+assert(!elements.copy.hidden&&!elements.save.hidden)
+assert.equal(new URL(elements.post.href).searchParams.get('url'),gameURL+'r/13-0.html')
+const event={preventDefault(){}}
+await elements.post.onclick(event)
+assert.deepEqual(actions,[png,elements.post.href])
+navigator.clipboard.write=()=>Promise.reject(Error('denied'))
+await shareResult()
+await elements.post.onclick(event)
+assert.equal(actions.length,2)
+assert.equal(elements.p.textContent,lang.failed)
+assert.equal(elements.post.onclick,null)
+assert(sheet.open)
+clearShare()

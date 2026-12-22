@@ -18,9 +18,7 @@ nav #more:hover{color:white;text-decoration:underline}
 #shareSheet img{display:block;width:100%;height:auto;-webkit-touch-callout:default;user-select:auto;-webkit-user-select:auto}
 #shareSheet p{line-height:1.5;margin:.7em 0}
 #shareSheet :is(button,a){min-height:44px;font-size:15px;white-space:normal;border-bottom:1px solid #e3b35c88;padding-inline:.8em;margin-inline:4px}
-#shareSheet #post{width:94%;margin-top:6px}
-#shareSheet #imageShare,#shareSheet #imageShare[hidden]+#post{color:#fff4d8;background:#ab2916;font-weight:bold}
-#shareSheet #imageShare:not([hidden])+#post{color:#ffda90}
+#shareSheet #post{width:94%;color:#fff4d8;background:#ab2916;font-weight:bold}
 #shareSheet p{font-size:clamp(14px,3.8vw,17px);overflow-wrap:anywhere}
 @media(max-height:620px){#shareSheet img{width:auto;max-width:100%;max-height:32dvh;margin:auto}}
 #options button{white-space:normal;line-height:1.2}
