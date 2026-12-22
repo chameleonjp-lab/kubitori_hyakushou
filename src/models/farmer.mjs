@@ -483,9 +483,7 @@ function weave(){
  tex.generateMipmaps=true;tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.needsUpdate=true
  return tex
 }
-function makeJacket(d){
- const {loft,cord,bead}=d
- const layers=[
+const jacketSides=32,jacketLayers=[
  [-.054,.122,.089,.004,.54],[-.033,.184,.13,.004,.7],[.016,.179,.139,.005,.95],
  [.055,.164,.123,.006,.57],[.099,.156,.12,0,.65],[.135,.168,.129,.006,.89],
  [.153,.182,.132,.011,.87],[.178,.174,.121,.007,.75],[.209,.19,.128,.012,1],
@@ -493,8 +491,10 @@ function makeJacket(d){
  [.368,.199,.146,-.002,1.09],[.403,.214,.144,0,1.06],[.44,.227,.136,.004,1.1],
  [.472,.233,.119,.013,1.15],[.495,.216,.114,.011,1.13],[.531,.153,.104,.012,1.15],
  [.555,.109,.098,.008,.82],[.558,.075,.063,.005,.7]
- ]
- loft(layers,shirt,32,(a,r,j,y)=>{
+]
+function makeJacket(d){
+ const {loft,cord,bead}=d
+ loft(jacketLayers,shirt,jacketSides,(a,r,j,y)=>{
   const b=fabric(a,r,j,y)
   b[1]+=.016*sin(a*2+4*y)+.009*sin(16*y)*cos(5*a)
   if(r<=2)b[1]-=.018*(j%4)+.01*sin(7*j)
@@ -631,6 +631,29 @@ function folds(m,warp){
   g.morphAttributes.position.push(bent);g.morphAttributes.normal.push(temp.attributes.normal)
  }
  m.updateMorphTargets()
+}
+// Split the front wrap only after computing smooth normals for the resting
+// and twisted poses. The final strip samples 31/32 → 1 instead of 31/32 → 0.
+function splitJacketSeam(g){
+ const sides=jacketSides,rows=jacketLayers.length,start=g.attributes.position.count
+ const mid=sides/2,index=g.index.array
+ function extend(a,isUV=false){
+  const size=a.itemSize,data=new Float32Array((start+rows)*size)
+  data.set(a.array)
+  for(let row=0;row<rows;row++){
+   const src=(row*sides+mid)*size,dst=(start+row)*size
+   data.set(a.array.subarray(src,src+size),dst)
+   if(isUV)data[dst]=1
+  }
+  return new T.BufferAttribute(data,size)
+ }
+ for(const [key,a] of Object.entries(g.attributes))g.setAttribute(key,extend(a,key==='uv'))
+ for(const key of ['position','normal'])g.morphAttributes[key]=g.morphAttributes[key].map(a=>extend(a))
+ for(let row=0;row<rows-1;row++){
+  const first=6*(row*sides+mid-1)
+  for(let i=first;i<first+6;i++)
+   if(index[i]%sides===mid)index[i]=start+Math.floor(index[i]/sides)
+ }
 }
 function twistJacket(bent,j,side,x,y,z){
  // The rope belt follows the hips while the opposite shoulder takes
@@ -923,6 +946,7 @@ function streamers(){
  g.setAttribute('color',wear)
  g.setAttribute('position',pos);g.setIndex(idx)
  const m=new T.Mesh(g,new T.MeshLambertMaterial({color:0xe8cea3,side:T.DoubleSide,vertexColors:true}))
+ m.material.userData.ribbon=true
  m.frustumCulled=false;m.castShadow=true
  m.flow=({time,tuck,turn,phase,still,low})=>{
   // Blend two fixed frequencies. Scaling accumulated game time by
@@ -977,6 +1001,7 @@ export function farmer(){
  const flaps=part('裾',makeFlaps,textile)
  folds(flaps,drape)
  folds(jacket,twistJacket)
+ splitJacketSeam(jacket.geometry)
  const flask=part('瓢箪',makeGourd)
  const knot=v(.121,.065,.117)
  flask.geometry.translate(-knot.x,-knot.y,-knot.z)
