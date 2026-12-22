@@ -16,6 +16,13 @@ for(const tag of ['og:image','twitter:image']){
 assert(html.includes('rel="canonical" href="'+gameURL+'"'))
 assert(html.includes('summary_large_image'))
 assert(!html.includes('戦場図'))
+for(const id of ['share','post']){
+ // A link must remain usable inside a WebView with no popup support.
+ const anchor=html.match(new RegExp('<a id="'+id+'"[^>]*>'))[0]
+ assert.match(anchor,/target="_self"/)
+ assert.doesNotMatch(anchor,/onclick|_blank/)
+}
+assert.match(html,/id="imageShare" hidden/)
 const image=readFileSync(new URL('../assets/images/share.jpg',import.meta.url))
 assert.equal(image.readUInt16BE(),0xffd8)
 assert.equal(new Set(languages.map(l=>l.locale)).size,15)
@@ -34,7 +41,10 @@ for(const item of languages){
  const loss={...score,won:false,distance:'13 m',title:rank(0),dodges:'0'}
  for(const result of [undefined,loss,score]){
   const post=new URL(intent(result))
-  assert.equal(post.origin,'https://twitter.com')
+  assert.equal(post.origin,'https://x.com')
+  assert.equal(post.pathname,'/intent/tweet')
+  assert.equal(post.hash,'')
+  assert.deepEqual([...post.searchParams.keys()],['text','url'])
   assert.equal(post.searchParams.get('url'),gameURL)
   const body=post.searchParams.get('text')
   assert.equal(message(result),body)

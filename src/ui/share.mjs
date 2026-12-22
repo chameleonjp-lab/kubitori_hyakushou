@@ -10,7 +10,7 @@ export function message(result){
   [distance,lang.dodges+' '+dodges,...(won?[time]:[])].join(' · '),hashtag].join('\n')
 }
 export function intent(result){
- const url=new URL('https://twitter.com/intent/tweet')
+ const url=new URL('https://x.com/intent/tweet')
  url.searchParams.set('text',message(result))
  url.searchParams.set('url',gameURL)
  return url.href
@@ -67,6 +67,7 @@ export function clearShare(){
  sheet.querySelector('img').removeAttribute('src')
  element('save').removeAttribute('href')
  element('copy').onclick=null
+ element('imageShare').onclick=null
  if(current.url)URL.revokeObjectURL(current.url)
  current=null
 }
@@ -87,27 +88,34 @@ export async function shareResult(){
  const result=current
  if(!result)return
  const text=message(result)+'\n'+gameURL
- // X Web Intent accepts text and a URL only. The native picker lets the
- // player select X and attach a local image without an upload service.
- if(result.file&&navigator.share&&navigator.canShare){
-  const data={files:[result.file],text}
-  try{
-   if(navigator.canShare(data)){await navigator.share(data);return}
-  }catch(error){if(error.name==='AbortError')return}
- }
- await result.ready
- if(current!==result)return
+ // The X link is a direct, same-window navigation. Keep file sharing a
+ // separate tap: some in-app browsers advertise Web Share but never open it.
  const sheet=element('shareSheet'),img=sheet.querySelector('img'),note=sheet.querySelector('p')
- const copy=element('copy'),save=element('save'),post=element('post')
+ const copy=element('copy'),save=element('save'),post=element('post'),native=element('imageShare')
  element('shareTitle').textContent=lang.send
  element('closeShare').textContent=lang.back
  post.textContent=lang.share;post.href=intent(result)
- note.textContent=result.url?lang.attach:text
- img.hidden=save.hidden=!result.url
- if(result.url){
-  img.src=save.href=result.url
-  img.alt=message(result);save.textContent=lang.save
- }
+ img.hidden=copy.hidden=save.hidden=native.hidden=true
+ note.textContent=text
+ if(!sheet.open)sheet.showModal()
+ // The composer also works if image encoding is still pending or fails.
+ await result.ready
+ if(current!==result||!sheet.open||!result.url)return
+ note.textContent=lang.attach
+ img.src=save.href=result.url
+ img.alt=message(result);save.textContent=lang.save
+ img.hidden=save.hidden=false
+ const data={files:[result.file],text}
+ try{
+  if(result.file&&navigator.share&&navigator.canShare?.(data)){
+   native.textContent=lang.image
+   native.hidden=false
+   native.onclick=async()=>{
+    try{await navigator.share(data)}
+    catch(error){if(current===result&&error?.name!=='AbortError')note.textContent=lang.failed}
+   }
+  }
+ }catch{}
  copy.hidden=!(result.blob&&navigator.clipboard?.write&&globalThis.ClipboardItem)
  copy.textContent=lang.copy
  copy.onclick=async()=>{
@@ -116,5 +124,4 @@ export async function shareResult(){
    if(current===result)note.textContent=lang.copied
   }catch{if(current===result)note.textContent=lang.failed}
  }
- if(!sheet.open)sheet.showModal()
 }

@@ -23,7 +23,7 @@
 <link rel="preload" href="./assets/fonts/orders.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="./styles/style.css">
 <link rel="stylesheet" href="./styles/ending.css">
-<link rel="stylesheet" href="./styles/language.css">
+<link rel="stylesheet" href="./styles/language.css?v=x1">
 <body>
 <svg style="position:absolute;width:0;height:0" xmlns="http://www.w3.org/2000/svg">
 <defs>
@@ -46,7 +46,7 @@
 <button id="start" class="brush" disabled>支度中</button>
 <nav>
  <button id="how"><svg aria-hidden="true"><use href="#scroll"/></svg><span>遊び方</span></button>
- <a id="share" target="_blank" rel="noopener noreferrer">Xでシェア</a>
+ <a id="share" target="_self" rel="noreferrer">Xでシェア</a>
  <a id="more"><span>その他のゲーム</span><span aria-hidden="true">↗</span></a>
 </nav>
 </div>
@@ -92,9 +92,10 @@
  <img width="1200" height="630" alt="">
  <p role="status"></p>
  <div><button id="copy"></button><a id="save" download="running-farmer.png"></a></div>
- <a id="post" target="_blank" rel="noopener noreferrer"></a>
+ <a id="post" target="_self" rel="noreferrer"></a>
+ <button type="button" id="imageShare" hidden></button>
  <form method="dialog"><button id="closeShare"></button></form>
 </dialog>
 </main>
-<script type="module" src="./src/app.mjs"></script>
+<script type="module" src="./src/app.mjs?v=x1"></script>
 </body></html>
