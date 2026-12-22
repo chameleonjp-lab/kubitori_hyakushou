@@ -233,6 +233,36 @@ function upload(attr,spans){
  for(let i=0;i<spans.length;i++)attr.updateRanges.push(spans[i])
  attr.needsUpdate=true
 }
+// Each moving patch consists of complete, isolated triangles. Collect their
+// position offsets once. Rebuild area-weighted normals in the existing buffers
+// without touching the sculpted neck, tack or other fixed surfaces.
+function movingNormals(geometry,spans){
+ const {position,normal}=geometry.attributes,p=position.array,n=normal.array
+ normal.setUsage(T.DynamicDrawUsage)
+ const index=geometry.index.array,offsets=[]
+ for(let j=0;j<index.length;j+=3){
+  const a=3*index[j]
+  if(spans.some(s=>a>=s.start&&a<s.start+s.count))
+   offsets.push(a,3*index[j+1],3*index[j+2])
+ }
+ const faces=new Uint32Array(offsets)
+ return ()=>{
+  for(const s of spans)n.fill(0,s.start,s.start+s.count)
+  for(let j=0;j<faces.length;j+=3){
+   const a=faces[j],b=faces[j+1],c=faces[j+2]
+   const u=p[c]-p[b],v=p[c+1]-p[b+1],w=p[c+2]-p[b+2]
+   const l=p[a]-p[b],m=p[a+1]-p[b+1],r=p[a+2]-p[b+2]
+   const x=v*r-w*m,y=w*l-u*r,z=u*m-v*l
+   n[a]+=x;n[a+1]+=y;n[a+2]+=z
+   n[b]+=x;n[b+1]+=y;n[b+2]+=z
+   n[c]+=x;n[c+1]+=y;n[c+2]+=z
+  }
+  for(const s of spans)for(let j=s.start,end=j+s.count;j<end;j+=3){
+   const x=n[j],y=n[j+1],z=n[j+2],scale=1/(Math.sqrt(x*x+y*y+z*z)||1)
+   n[j]=x*scale;n[j+1]=y*scale;n[j+2]=z*scale
+  }
+ }
+}
 function barrel(grey){
  const s=new Surface(grey),fringe=[]
  // The loin narrows behind the girth, with the withers higher than the back.
@@ -390,6 +420,11 @@ function barrel(grey){
   if(prev&&prev.start+prev.count===start)prev.count=end-prev.start
   else tassels.push({start,count:end-start})
  }
+ // Include the swing of the long rear tassels even when the first pose
+ // rendered was at rest. Avoid culling the saddle at portrait screen edges.
+ mesh.geometry.computeBoundingSphere()
+ mesh.geometry.boundingSphere.radius=Math.max(mesh.geometry.boundingSphere.radius,1.306)
+ const shadeFringe=movingNormals(mesh.geometry,tassels)
  mesh.swing=(a,moving,clock)=>{
   for(const [start,end,y,side,lag,rest,short] of fringe){
    const angle=(short?.29+.20*sin(a-lag*.35)+.084*sin(2*a-lag):.504+.24*sin(a-lag))*moving+.05*sin(clock*2.3+side)
@@ -401,6 +436,8 @@ function barrel(grey){
     attr.array[k+2]=rest[u+2]-d*(pull+d*drag*.76)
    }
   }
+  shadeFringe()
+  upload(mesh.geometry.attributes.normal,tassels)
   upload(attr,tassels)
  }
  return mesh
@@ -592,7 +629,9 @@ function neckAndSkull(grey){
   }
  }
  const moveSpans=[{start:0,count:neckEnd},{start:crestStart,count:pos.array.length-crestStart}]
- const lightSpans=[{start:0,count:neckEnd},{start:crestStart,count:crestEnd-crestStart}]
+ const locksSpan={start:offset,count:pos.array.length-offset}
+ const shadeMane=movingNormals(mane.geometry,[locksSpan])
+ const lightSpans=[{start:0,count:neckEnd},{start:crestStart,count:crestEnd-crestStart},locksSpan]
  for(let j=0;j<2;j++){
   const [start]=eyes[j],[ear,,shape]=ears[j]
   moveSpans.push({start,count:ear+shape.length-start})
@@ -649,6 +688,7 @@ function neckAndSkull(grey){
     norm.array[start+j+2]=n[j+1]*sp+n[j+2]*cp
    }
   }
+  shadeMane()
   upload(pos,moveSpans)
   upload(norm,lightSpans)
  }
@@ -687,6 +727,7 @@ function tail(grey){
  const pos=brush.geometry.attributes.position,rest=pos.array.slice()
  pos.setUsage(T.DynamicDrawUsage)
  brush.geometry.boundingSphere=new T.Sphere(V(0,-.47,-.42),1.01)
+ const shadeTail=movingNormals(brush.geometry,[{start:0,count:pos.array.length}])
  brush.stream=(a,moving)=>{
   // Hair responds at progressively later phases towards the tip.
   // Integrate directions from the dock and normalize each segment to
@@ -711,6 +752,8 @@ function tail(grey){
     dst[j+2]=rest[j+2]+dz
    }
   }
+  shadeTail()
+  brush.geometry.attributes.normal.needsUpdate=true
   pos.needsUpdate=true
  }
  return brush
