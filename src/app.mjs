@@ -1,3 +1,4 @@
+import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
 import {cues,description,openingLength,orderAt} from './render/opening.mjs'
 import {fx,quiet,unlock} from './audio/sound.mjs'
@@ -10,6 +11,7 @@ import {entryTime,entryView} from './core/entry.mjs'
 import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs'
 import {openingRecord,runRecord,stallNote} from './core/frames.mjs'
 import {theater} from './render/paint.mjs'
+const countStart=setupStarts(window)
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let recording,runStats,fall,stage,backdropReady=false,hints=true,lastStall=null
 let frameBegin=null,renderBegin,frameEnd
@@ -208,6 +210,7 @@ function start(){
  $('#game').classList.remove('cleared','failed','falling','entering')
  $('#home').hidden=true;$('#overlay').hidden=true;field.hidden=$('#hud').hidden=false
  mode=retry?'run':'opening'
+ countStart()
  reset();unlock(sound);fx('battle',retry?openingLength:0);paint()
 }
 function pausePanel(){
