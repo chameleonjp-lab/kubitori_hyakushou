@@ -14,6 +14,7 @@ export function setLocale(code){
 }
 
 export function setupLanguage(apply){
+ const japaneseTitle=document.title
  const picker=document.querySelector('#locale select')
  for(const {native,locale} of languages){
   const opt=new Option(native,locale)
@@ -27,7 +28,7 @@ export function setupLanguage(apply){
   setLocale(code)
   picker.value=lang.locale
   document.documentElement.lang=lang.locale
-  document.title=japanese()?'首取り百姓 | Running Farmer':'Running Farmer · '+lang.era
+  document.title=japanese()?japaneseTitle:'Running Farmer · '+lang.era
   apply()
  }
  picker.onchange=()=>{

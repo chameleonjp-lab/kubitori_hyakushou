@@ -14,11 +14,20 @@ import {resultTitle} from '../src/ui/brush.mjs'
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8')
 assert.equal(gameURL,'https://chameleonjp.com/kubitori_hyakushou/')
 for(const tag of ['og:image','twitter:image']){
- assert(html.includes(tag+'" content="'+gameURL+'assets/images/share.jpg"'))
+ assert(html.includes(tag+'" content="'+gameURL+'assets/images/share.jpg?v=title1"'))
 }
 assert(html.includes('rel="canonical" href="'+gameURL+'"'))
 assert(html.includes('summary_large_image'))
 assert(!html.includes('戦場図'))
+// The ink title, metadata, X hashtags and offline card artwork use the same name.
+const title=readFileSync(new URL('../README.md',import.meta.url),'utf8').trim().slice(2)
+assert.equal(title,'首獲り百姓')
+assert(html.includes('<title>'+title+' | Running Farmer</title>'))
+assert(html.includes('<h1><img alt="'+title+'"'))
+for(const tag of ['og:title','twitter:title','og:image:alt','twitter:image:alt']){
+ assert(html.includes(tag+'" content="'+title+' '))
+}
+assert(readFileSync(new URL('../tools/score-cards.mjs',import.meta.url),'utf8').includes("text('"+title+"'"))
 assert.match(html, /id="share"[^>]*>Xにシェア<\/a>/)
 assert.equal(languages.find(l=>l.locale==='ja').share,'Xにシェア')
 for(const id of ['share','post']){
@@ -61,13 +70,13 @@ for(const item of languages){
   assert.equal(post.pathname,'/intent/tweet')
   assert.equal(post.hash,'')
   assert.deepEqual([...post.searchParams.keys()],['text','url'])
-  const path=!result?'':result.won?'r/clear.html':'r/13-0.html'
+  const path=!result?'':result.won?'r/clear.html?v=title1':'r/13-0.html?v=title1'
   assert.equal(post.searchParams.get('url'),gameURL+path)
   assert.equal(shareURL(result),gameURL+path)
   assert(shareHint(item.locale).includes('X'))
   const body=post.searchParams.get('text')
   assert.equal(message(result),body)
-  assert.equal(body.match(/#首取り百姓/g)?.length,1)
+  assert.equal(body.match(/#首獲り百姓/g)?.length,1)
   assert(body.includes(result?lang.challenge:lang.promo))
   if(result){
    assert(body.includes(result.title)&&body.includes(result.distance))
@@ -129,7 +138,7 @@ await shareResult()
 assert.equal(elements.post.textContent,'Xにシェア')
 assert(elements.imageShare.hidden)
 assert(!elements.copy.hidden&&!elements.save.hidden)
-assert.equal(new URL(elements.post.href).searchParams.get('url'),gameURL+'r/13-0.html')
+assert.equal(new URL(elements.post.href).searchParams.get('url'),gameURL+'r/13-0.html?v=title1')
 const event={preventDefault(){}}
 await elements.post.onclick(event)
 assert.deepEqual(actions,[png,elements.post.href])
