@@ -293,7 +293,8 @@ function paint(){
  if(mode==='entry')$('#gate').hidden=paused
  // At first launch the visible canvas already contains the formation at
  // time zero. Uncover that frame without queuing the same costly pass twice.
- if(!(backdropReady&&mode==='opening'&&t===0))stage.draw(t,fall?defeatView(r,fall):r.entered?entryView(r,entry):r,null,'play',mode==='opening',mode==='run'&&hints)
+ const poseFraction=mode==='run'&&!paused?Math.min(dt,Math.max(0,acc)):0
+ if(!(backdropReady&&mode==='opening'&&t===0))stage.draw(t,fall?defeatView(r,fall):r.entered?entryView(r,entry):r,null,'play',mode==='opening',mode==='run'&&hints,poseFraction)
  backdropReady=false
  previewNext()
  const [where,distance,meter,game,controls,evades]=hud

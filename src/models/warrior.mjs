@@ -174,8 +174,137 @@ class Surface {
   return geo
  }
 }
+// Keep the distant peasant's crossed collar on its own authored torso
+// surface. Partition intersected cloth triangles instead of stacking
+// nearly coincident surfaces, so distant depth precision cannot flicker.
+function distantPeasantCollar(geo,rearStraps=false){
+ const p=geo.attributes.position.array,n=geo.attributes.normal.array,c=geo.attributes.color.array,i=geo.index.array
+ const pos=[],norm=[],color=[],idx=[],base=p.length/3
+ // Reuse an index only when all nine GPU attribute floats match bit for bit.
+ // In particular, keep distinct collar/cloth vertices along the colour seam.
+ const ids=new Map(),raw=new Float32Array(9),bits=new Uint32Array(raw.buffer)
+ const key=(xyz,no,col)=>{raw.set(xyz,0);raw.set(no,3);raw.set(col,6);return bits.join('/')}
+ for(let j=0;j<base;j++)ids.set(key(p.subarray(3*j,3*j+3),n.subarray(3*j,3*j+3),c.subarray(3*j,3*j+3)),j)
+ const vertex=(xyz,no,col)=>{
+  const k=key(xyz,no,col),known=ids.get(k)
+  if(known!==undefined)return known
+  const at=base+pos.length/3
+  ids.set(k,at);pos.push(...xyz);norm.push(...no);color.push(...col);return at
+ }
+ const cross=(a,b)=>a[0]*b[1]-a[1]*b[0],sub=(a,b)=>[a[0]-b[0],a[1]-b[1]]
+ const area=poly=>poly.length<3?0:poly.reduce((s,a,k)=>s+cross(a,poly[(k+1)%poly.length]),0)/2
+ const clean=poly=>{
+  let out=poly.filter((x,k)=>Math.hypot(...sub(x,poly[(k+poly.length-1)%poly.length]))>1e-10)
+  // Remove collinear boundary points without changing the surface.
+  for(let again=true;again&&out.length>=3;){
+   again=false
+   for(let k=0;k<out.length;k++){
+    const u=sub(out[k],out[(k+out.length-1)%out.length]),v=sub(out[(k+1)%out.length],out[k])
+    if(Math.abs(cross(u,v))<1e-12&&u[0]*v[0]+u[1]*v[1]>=0){out.splice(k,1);again=true;break}
+   }
+  }
+  return out.length>=3?out:[]
+ }
+ const clip=(poly,a,b,side)=>{
+  if(!poly.length)return []
+  const edge=sub(b,a),out=[]
+  let q=poly[poly.length-1],dq=side*cross(edge,sub(q,a))
+  for(const r of poly){
+   const dr=side*cross(edge,sub(r,a))
+   if((dq>=-1e-12)!==(dr>=-1e-12)){const t=dq/(dq-dr);out.push([q[0]+(r[0]-q[0])*t,q[1]+(r[1]-q[1])*t])}
+   if(dr>=-1e-12)out.push(r)
+   q=r;dq=dr
+  }
+  return clean(out)
+ }
+ const partition=(poly,quad)=>{
+  let inside=poly
+  const outside=[]
+  for(let j=0;j<4;j++){
+   const a=quad[j],b=quad[(j+1)%4],q=clip(inside,a,b,-1)
+   if(area(q)>1e-12)outside.push([q,false])
+   inside=clip(inside,a,b,1)
+   if(area(inside)<1e-12)return [[poly,false]] // no intersection
+  }
+  return [...outside,[inside,true]]
+ }
+ // Average linear RGB of the broad hemp collar in the middle-detail
+ // wardrobe; constant across teams. Four quads form the crossed folds.
+ const hempCollar=[.372849687623481,.264505031829079,.1424795735705023],w=.018,quads=[]
+ for(const sign of sides){
+  const centers=[[sign*.047,.520],[sign*.055,.480],[-sign*.055,.335]]
+  for(let k=0;k<2;k++){
+   const [top,bottom]=centers.slice(k,k+2)
+   quads.push([[top[0]-w,top[1]],[bottom[0]-w,bottom[1]],[bottom[0]+w,bottom[1]],[top[0]+w,top[1]]])
+  }
+ }
+ // Carry the two D1 rear leather diagonals from their existing shoulder
+ // and hip anchors onto the original back cloth, without a second surface.
+ const rearTint=new T.Color(hide).multiplyScalar(.92).toArray(),rearQuads=[]
+ if(rearStraps)for(const s of sides){
+  const top=[s*.113,.464],bottom=[-s*.133,.104]
+  rearQuads.push([[top[0]-.019,top[1]],[bottom[0]-.019,bottom[1]],[bottom[0]+.019,bottom[1]],[top[0]+.019,top[1]]])
+ }
+ for(let f=0;f<i.length;f+=3){
+  const sourceFace=[i[f],i[f+1],i[f+2]],rear=rearStraps&&sourceFace.reduce((v,k)=>v+p[k*3+2],0)<0
+  const face=rear?[sourceFace[0],sourceFace[2],sourceFace[1]]:sourceFace
+  // First 42 vertices are original cloth rings; all other parts untouched.
+  if(face.some(v=>v>=42)){idx.push(...sourceFace);continue}
+  const tp=face.map(v=>[p[3*v],p[3*v+1],p[3*v+2]]),xy=tp.map(v=>v.slice(0,2)),u=sub(xy[1],xy[0]),v=sub(xy[2],xy[0]),den=cross(u,v)
+  if(den<=1e-10||!rear&&tp.reduce((sum,z)=>sum+z[2],0)<=0){idx.push(...sourceFace);continue}
+  let groups=[[xy,false]]
+  for(const quad of rear?rearQuads:quads)groups=groups.flatMap(([poly,marked])=>marked?[[poly,true]]:partition(poly,quad))
+  if(!groups.some(([,marked])=>marked)){idx.push(...sourceFace);continue}
+  // Each convex piece lies on the original triangle's plane. No offset.
+  for(const [poly,marked] of groups){
+   const corners=[]
+   for(const point of poly){
+    const delta=sub(point,xy[0]),b1=cross(delta,v)/den,b2=cross(u,delta)/den,weights=[1-b1-b2,b1,b2],normal=[0,0,0],xyz=[0,0,0],tint=[0,0,0]
+    for(let a=0;a<3;a++)for(let d=0;d<3;d++){
+     xyz[d]+=weights[a]*tp[a][d]
+     normal[d]+=weights[a]*n[3*face[a]+d]
+     tint[d]+=weights[a]*c[3*face[a]+d]
+    }
+    const len=Math.hypot(...normal)
+    corners.push(vertex(xyz,normal.map(x=>x/len),marked?(rear?rearTint:hempCollar):tint))
+   }
+   for(let j=1;j<poly.length-1;j++)if(cross(sub(poly[j],poly[0]),sub(poly[j+1],poly[0]))*.5>1e-12)idx.push(corners[0],corners[rear?j+1:j],corners[rear?j:j+1])
+  }
+ }
+ // Split both sides of every generated boundary. A mathematically collinear
+ // T-junction can still leave a one-pixel hole after subpixel raster snapping.
+ const W=Array.from(p).concat(pos).map(Math.fround),N=Array.from(n).concat(norm).map(Math.fround),C=Array.from(c).concat(color).map(Math.fround)
+ const joints=new Map()
+ for(let v=base;v<W.length/3;v++){const xyz=W.slice(3*v,3*v+3);joints.set(xyz.join('/'),xyz)}
+ const repaired=[]
+ function conform(a,b,c){
+  const tri=[a,b,c]
+  for(let edge=0;edge<3;edge++){
+   const x=tri[edge],y=tri[(edge+1)%3],z=tri[(edge+2)%3],i=3*x,j=3*y
+   const u=W[j]-W[i],v=W[j+1]-W[i+1],w=W[j+2]-W[i+2],len=u*u+v*v+w*w
+   if(len<1e-14)continue
+   for(const xyz of joints.values()){
+    const dx=xyz[0]-W[i],dy=xyz[1]-W[i+1],dz=xyz[2]-W[i+2],t=(dx*u+dy*v+dz*w)/len
+    if(t<=1e-5||t>=1-1e-5||(dx-t*u)**2+(dy-t*v)**2+(dz-t*w)**2>1e-14)continue
+    const at=(buf)=>[0,1,2].map(k=>buf[i+k]+t*(buf[j+k]-buf[i+k]))
+    const nn=at(N),length=Math.hypot(...nn),cc=at(C),normal=nn.map(y=>y/length)
+    const id=vertex(xyz,normal,cc)
+    if(3*id>=W.length){W.push(...xyz);N.push(...normal.map(Math.fround));C.push(...cc.map(Math.fround))}
+    conform(x,id,z);conform(id,y,z);return
+   }
+  }
+  repaired.push(a,b,c)
+ }
+ for(let off=0;off<idx.length;off+=3)conform(idx[off],idx[off+1],idx[off+2])
+ geo.setAttribute('position',new T.Float32BufferAttribute([...p,...pos],3))
+ geo.setAttribute('normal',new T.Float32BufferAttribute([...n,...norm],3))
+ geo.setAttribute('color',new T.Float32BufferAttribute([...c,...color],3))
+ geo.setIndex(repaired)
+ return geo
+}
 const bodyProfile=(lo,hi,w,d,x=0,z=0)=>[[lo,.001,.001,z,x,.62],[lo+.006,w,d,z,x,.75],[hi-.004,w,d,z,x],[hi,.001,.001,z,x]]
-function wardrobe({team,chief,peasant,detail}){
+const SODE_SECTIONS={"-1":[[[0.022205,-0.347745,0.051631],[0.049162,-0.333643,-0.042381],[-0.0,-0.329954,-0.066976],[-0.05915,-0.33481,-0.034603],[-0.05664,-0.343469,0.023124]],[[0.041051,-0.255465,0.089764],[0.038602,-0.228982,-0.086786],[-0.08459,-0.226289,-0.104737],[-0.132653,-0.243983,0.01322],[-0.055207,-0.2612,0.127997]],[[0.072602,-0.109313,0.022086],[0.059065,-0.096557,-0.062952],[-0.051,-0.08477,-0.141536],[-0.145007,-0.105965,-0.000235],[-0.050448,-0.126842,0.138945]],[[0.032224,-0.110188,0.094587],[0.05911,-0.086596,-0.06269],[-0.053039,-0.074787,-0.141423],[-0.145868,-0.095823,-0.001179],[-0.057948,-0.116486,0.136575]],[[0.04313,0.048067,0.099554],[0.066062,0.067666,-0.031106],[-0.027369,0.082975,-0.133169],[-0.105323,0.073903,-0.072689],[-0.086051,0.047528,0.103146]]],"1":[[[0.022205,-0.347745,0.051631],[0.068714,-0.34,0.0],[-0.0,-0.329954,-0.066976],[-0.052205,-0.333226,-0.045159],[-0.050934,-0.34191,0.012736]],[[0.055609,-0.261175,0.127832],[0.132653,-0.243983,0.01322],[0.08459,-0.226289,-0.104737],[-0.038602,-0.228982,-0.086786],[-0.041051,-0.255465,0.089764]],[[0.058271,-0.126369,0.135796],[0.145001,-0.106034,0.000229],[0.051,-0.08477,-0.141536],[-0.062758,-0.096084,-0.066108],[-0.033226,-0.120705,0.098036]],[[0.058003,-0.11648,0.136536],[0.145839,-0.096172,0.001146],[0.053039,-0.074787,-0.141423],[-0.062759,-0.08613,-0.065802],[-0.033836,-0.110734,0.098223]],[[0.086051,0.047528,0.103146],[0.105323,0.073903,-0.072689],[0.027369,0.082975,-0.133169],[-0.066062,0.067666,-0.031106],[-0.04313,0.048067,0.099554]]]}
+function wardrobe({team,chief,peasant,detail,individualSode,individualCuirass,individualForecloth,individualShinwrap,sourceLibrary}){
  const rich=detail>1,med=detail>0,command=chief&&rich&&!peasant,n=command?14:[7,10,18][detail]
  const laq=chief?0x24262c:team?0x20374b:0x93291c,
        rim=chief?gold:team?0xb6a582:0xbf884d,
@@ -184,6 +313,7 @@ function wardrobe({team,chief,peasant,detail}){
        trousers=chief?0x252535:peasant?0x494739:team?0x292f3a:0x342729
  let library={}
  const piece=(name,fn)=>{
+  if(sourceLibrary&&!(individualSode&&(name==='upper-1'||name==='upper1'))&&!(individualCuirass&&name==='body')&&!(individualForecloth&&name.startsWith('fore'))&&!(individualShinwrap&&name==='shin')){library[name]=sourceLibrary[name];return}
   const o=new Surface(),m=med?new Surface():o
   const textile=name==='body'||name.startsWith('upper')||name==='skirt'||name==='thigh'||name.startsWith('apron')
   fn(o,m)
@@ -237,7 +367,9 @@ function wardrobe({team,chief,peasant,detail}){
    library[name]=geometry
    return
   }
-  library[name]=o.bake()
+  const geometry=o.bake()
+  if(o.preparedNormals)geometry.setAttribute('normal',new T.Float32BufferAttribute(o.preparedNormals,3))
+  library[name]=geometry
  }
  const folds=(p,a,j,k)=>{
   const crease=sin(a*5-.63*j+.25*sin(a*3))
@@ -249,9 +381,35 @@ function wardrobe({team,chief,peasant,detail}){
  // remain active, but stacked plates are represented by darkened lower edges.
  if(!med){
   piece('body',o=>{
-   o.loft(peasant?cloth:laq,7,[[-.032,.166,.132,0,0,.31],[.105,.18,.145,0,0,.65],[.35,.215,.166,0,0,1.08],[.465,.218,.12],[.525,.073,.073,0,0,.48],[.605,.067,.066,0,0,.56]])
+   if(individualCuirass){
+    // D1's four lamellae have a .293m span and curved lower lips.
+    // Reuse the low hull's silhouette; cut the broad rows into that hull.
+    const sections=[[-.032,.166,.132,.31],[.105,.18,.145,.65],[.35,.215,.166,1.08],[.465,.218,.12,1],[.525,.073,.073,.48],[.605,.067,.066,.56]]
+    const gap=.293/4,rows=[]
+    rows.push({y:-.032,col:laq,b:.31},{y:.083,col:laq,b:.65})
+    for(let j=0;j<4;j++){
+     const y=.115+gap*j-.023,bodyCol=j%2?laq:team?0x26272a:0x752821
+     // An inset seam; one original-hull-shaped upper ring and a bright
+     // lower lip give each broad lacquered plate its own dark edge.
+     rows.push({y,col:team?0x252a30:0x50251b,b:.62,curve:true,inset:.0045})
+     rows.push({y:y+.012,col:bodyCol,b:1.22,curve:true})
+
+    }
+    rows.push({y:.404,col:laq,b:.91,curve:true},{y:.465,col:laq,b:1},{y:.525,col:laq,b:.48},{y:.605,col:laq,b:.56})
+    const start=o.p.length/3
+    for(let j=0;j<rows.length;j++)for(let k=0;k<7;k++){
+     const a=-PI+tau*k/7,angle=cos(a)
+     let y=rows[j].y+(rows[j].curve?.023*(1-angle*angle):0)
+     const upper=sections.findIndex(v=>v[0]>=y),from=sections[max(0,upper-1)],to=sections[upper],u=from===to?0:(y-from[0])/(to[0]-from[0])
+     const inset=(rows[j].inset??0)*max(0,(angle*angle-.30)/.70),w=mix(from[1],to[1],u)-inset,d=mix(from[2],to[2],u)-inset
+     o.vertex(w*sin(a),y,d*cos(a),rows[j].col,rows[j].b)
+     if(j){const h=start+7*j+k,l=start+7*j+(k+1)%7;o.i.push(h-7,l-7,h,l-7,l,h)}
+    }
+   }else{
+    o.loft(peasant?cloth:laq,7,[[-.032,.166,.132,0,0,.31],[.105,.18,.145,0,0,.65],[.35,.215,.166,0,0,1.08],[.465,.218,.12],[.525,.073,.073,0,0,.48],[.605,.067,.066,0,0,.56]])
+   }
    o.loft(peasant?hemp:rim,7,[[.065,.184,.15,0,0,.48],[.103,.19,.153]])
-   if(!peasant)o.loft(iron,7,[[.334,.228,.171,0,0,.32],[.358,.227,.17,0,0,1.2]])
+   if(!individualCuirass&&!peasant)o.loft(iron,7,[[.334,.228,.171,0,0,.32],[.358,.227,.17,0,0,1.2]])
    for(let s of sides)o.line(peasant?hide:braid,.019,[[s*.126,.49,-.084],[s*.147,.509,.054],[s*.105,.32,.157]],3)
   })
   piece('head',o=>{
@@ -272,14 +430,92 @@ function wardrobe({team,chief,peasant,detail}){
     }
    })
    piece('upper'+s,o=>{
-    o.loft(peasant?cloth:laq,5,[[-.32,.06,.061,0,0,.43],[-.229,.099,.107],[-.051,.124,.123,0,s*.012],[.053,.096,.088],[.074,.006,.006]])
-    if(!peasant)o.loft(rim,3,[[-.24,.1,.116],[-.216,.112,.12]],s*1.57-1.3,s*1.57+1.3)
+   if(individualSode){
+    // Five actual oblique cross-sections of the public medium shoulder. Each
+    // ring is the maximum-area five-vertex polygon through its convex hull.
+    // Store source positions, not an independently guessed sleeve outline.
+    const rows=SODE_SECTIONS[s]
+    let last=0
+    for(let row=0;row<4;row++){
+     const start=o.p.length/3
+     for(let t=0;t<2;t++)for(let k=0;k<5;k++){
+      const [x,y,z]=rows[row+t][k],outer=x*s>-.015
+      const col=!outer||row===0?(team?0x2e343e:0x403933):row===2?rim:laq
+      o.vertex(x,y,z,col,row===2?(t?.95:.62):t?.91:.74)
+     }
+     for(let k=0;k<5;k++){
+      const m=(k+1)%5,A=start+k,B=start+m,C=start+5+k,D=start+5+m
+      o.i.push(A,B,C,B,D,C)
+     }
+     last=start+5
+    }
+    for(let k=1;k<4;k++)o.i.push(last,last+k,last+k+1)
+    // D1's outer plates were sampled without the original low-LOD
+    // under-sleeve. Keep the original inward cloth support:
+    // a guard can flare out, but its lining must still meet the torso.
+    const under=new Surface()
+    under.loft(team?0x2e343e:0x403933,5,[[-.32,.06,.061,0,0,.43],[-.229,.099,.107],[-.051,.124,.123,0,s*.012],[.053,.096,.088],[.074,.006,.006]])
+    const remap=new Map()
+    for(let f=0;f<under.i.length;f+=3){
+     const face=under.i.slice(f,f+3),inward=face.reduce((sum,j)=>sum+s*under.p[3*j],0)
+     if(inward>0&&!face.some(j=>s*under.p[3*j]<-.01))continue
+     for(let j of face){
+      if(!remap.has(j)){
+       remap.set(j,o.p.length/3);o.p.push(...under.p.slice(3*j,3*j+3));o.c.push(...under.c.slice(3*j,3*j+3))
+      }
+      o.i.push(remap.get(j))
+     }
+    }
+   }else{
+     o.loft(peasant?cloth:laq,5,[[-.32,.06,.061,0,0,.43],[-.229,.099,.107],[-.051,.124,.123,0,s*.012],[.053,.096,.088],[.074,.006,.006]])
+     if(!peasant)o.loft(rim,3,[[-.24,.1,.116],[-.216,.112,.12]],s*1.57-1.3,s*1.57+1.3)
+   }
    })
-   piece('fore'+s,o=>o.loft(peasant?skin:iron,5,[[-.294,.039,.038,0,0,.73],[-.091,.069,.072],[.012,.055,.056,0,0,.6]]))
+   piece('fore'+s,o=>{
+    const profile=[[-.294,.039,.038,.73],[-.091,.069,.072,1],[.012,.055,.056,.6]]
+    if(!individualForecloth){o.loft(peasant?skin:iron,5,profile.map(([y,w,d,b])=>[y,w,d,0,0,b]));return}
+    // D1 has two cloth bindings around the iron forearm at -.23 and -.125.
+    // Widen each to 26mm for the low LOD, on the existing sleeve shape.
+    const levels=[-.294,-.236,-.210,-.131,-.105,-.091,.012]
+    const rows=levels.map(y=>{
+     const i=y<=-.091?0:1,[ay,aw,ad,ab]=profile[i],[by,bw,bd,bb]=profile[i+1],u=(y-ay)/(by-ay)
+     return [y,mix(aw,bw,u),mix(ad,bd,u),0,0,mix(ab,bb,u)]
+    })
+    // Compute one continuous hull normal field, then give adjacent strips
+    // distinct pigments at shared positions. Shared edges never separate.
+    const hull=new Surface();hull.loft(iron,5,rows)
+    const temp=hull.bake(),pos=temp.attributes.position.array,norm=temp.attributes.normal.array
+    const normals=new Map()
+    for(let j=0;j<pos.length;j+=3)normals.set(Array.from(pos.slice(j,j+3)).join('/'),Array.from(norm.slice(j,j+3)))
+    temp.dispose()
+    const sections=[[iron,0,1],[team?0xb79563:0xbc7445,1,2],[iron,2,3],[braid,3,4],[iron,4,6]]
+    for(const [color,lo,hi] of sections)o.loft(color,5,rows.slice(lo,hi+1))
+    o.preparedNormals=[]
+    for(let j=0;j<o.p.length;j+=3)o.preparedNormals.push(...normals.get(o.p.slice(j,j+3).map(Math.fround).join('/')))
+   })
    piece('palm'+s,o=>o.oval(peasant?skin:hide,0,0,0,.056,.062,.053,4,2))
   }
   piece('thigh',o=>o.loft(trousers,5,[[-.409,.069,.069,0,0,.41],[-.31,.114,.119],[-.216,.122,.112],[.02,.098,.106,0,0,.51]]))
-  piece('shin',o=>o.loft(peasant?0x9d8462:iron,5,[[-.433,.044,.054,0,0,.58],[-.13,.074,.081,-.008],[.025,.08,.078,0,0,.67]]))
+  piece('shin',o=>{
+   const profile=[[-.433,.044,.054,0,.58],[-.13,.074,.081,-.008,1],[.025,.08,.078,0,.67]]
+   if(!individualShinwrap){o.loft(peasant?0x9d8462:iron,5,profile.map(([y,w,d,z,b])=>[y,w,d,z,0,b]));return}
+   // D1's four hemp leg bindings at its authored heights. Keep the low
+   // silhouette and integrate broad shaded wraps into one cloth surface.
+   const rows=[{y:-.433,c:0x9d8462,b:.58}]
+   for(let j=0;j<4;j++){
+    const y=-.359+j*.248/3
+    rows.push({y:y-.004,c:0x775f43,b:.82},{y:y+.017,c:hemp,b:1.03,r:.004})
+   }
+   rows.push({y:.025,c:0x9d8462,b:.67})
+   const start=o.p.length/3
+   for(let j=0;j<rows.length;j++){
+    const row=rows[j],i=row.y<=-.13?0:1,[ay,aw,ad,az]=profile[i],[by,bw,bd,bz]=profile[i+1],u=(row.y-ay)/(by-ay),w=mix(aw,bw,u)+(row.r??0),d=mix(ad,bd,u)+(row.r??0),z=mix(az,bz,u)
+    for(let k=0;k<5;k++){
+     const a=-PI+tau*k/5;o.vertex(w*sin(a),row.y,z+d*cos(a),row.c,row.b)
+     if(j){const h=start+j*5+k,l=start+j*5+(k+1)%5;o.i.push(h-5,l-5,h,l-5,l,h)}
+    }
+   }
+  })
   piece('foot',o=>o.loft(0x34291f,5,[[-.071,.058,.134,.05,0,.42],[-.024,.069,.137,.052],[.057,.043,.064]]))
   piece('katana',o=>{
    o.line(hide,.021,[[0,-.215,0],[0,.06,0]],3)
@@ -1055,11 +1291,33 @@ function handFrame(out,axis){
  right.normalize()
  return out.setFromRotationMatrix(basis.makeBasis(right,axis,basisZ.crossVectors(right,axis)))
 }
-export function warrior({team=0,peasant=false,chief=false,detail=1}={}){
+export function warrior({team=0,peasant=false,chief=false,detail=1,distantCollar=false,individualSode=false,individualCuirass=false,individualForecloth=false,rearStraps=false,individualShinwrap=false}={}){
  detail=Math.min(2,Math.max(0,detail|0))
+ individualShinwrap=!!individualShinwrap&&peasant&&detail===0
+ rearStraps=!!rearStraps&&peasant&&detail===0
+ distantCollar=!!distantCollar&&peasant&&detail===0
+ individualSode=!!individualSode&&!peasant&&!chief&&detail===0
+ individualCuirass=!!individualCuirass&&!peasant&&!chief&&detail===0
+ individualForecloth=!!individualForecloth&&!peasant&&!chief&&detail===0
  const key=[team,+peasant,+chief,detail].join('/')
  if(!libraries.has(key))libraries.set(key,wardrobe({team,peasant,chief,detail}))
- const lib=libraries.get(key),model=new T.Group()
+ let lib=libraries.get(key)
+ if(distantCollar){
+  // The original slot is also used by archers. Never mutate it or duplicate other parts.
+  const garmentKey=key+'/collar'+(rearStraps?'/rear':'')
+  if(!libraries.has(garmentKey))libraries.set(garmentKey,{...lib,body:distantPeasantCollar(lib.body.clone(),rearStraps)})
+  lib=libraries.get(garmentKey)
+ }else if(individualSode||individualCuirass||individualForecloth){
+  const visualKey=key+'/plates/'+(+individualSode)+'/'+(+individualCuirass)+'/'+(+individualForecloth)
+  if(!libraries.has(visualKey))libraries.set(visualKey,wardrobe({team,peasant,chief,detail,individualSode,individualCuirass,individualForecloth,sourceLibrary:lib}))
+  lib=libraries.get(visualKey)
+ }
+ if(individualShinwrap){
+  const shinKey=key+'/shinwrap/'+(+distantCollar)+'/'+(+rearStraps)
+  if(!libraries.has(shinKey))libraries.set(shinKey,wardrobe({team,peasant,chief,detail,individualShinwrap:true,sourceLibrary:lib}))
+  lib=libraries.get(shinKey)
+ }
+ const model=new T.Group()
  model.name=chief?'大将':peasant?'農民兵':'鎧武者'
  function part(name,parent=model){
   let g=new T.Group()
