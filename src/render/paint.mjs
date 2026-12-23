@@ -210,7 +210,7 @@ export function theater(canvas,imgs){
   let key=team+':'+!!peasant+':'+detail+':'+individualWardrobe
   if(!fighters.has(key))fighters.set(key,[])
   let pool=fighters.get(key),o=pool.find(o=>!o.visible)
-  if(!o){o=warrior({team,peasant,detail,distantCollar:individualWardrobe&&peasant,rearStraps:individualWardrobe&&peasant,individualShinwrap:individualWardrobe&&peasant,individualSode:individualWardrobe&&!peasant,individualCuirass:individualWardrobe&&!peasant,individualForecloth:individualWardrobe&&!peasant});pool.push(o);front.add(o);const q=fieldMaterials(o);quality.push(q);q(lo)}
+  if(!o){o=warrior({team,peasant,detail,distantCollar:individualWardrobe&&peasant,rearStraps:individualWardrobe&&peasant,individualShinwrap:individualWardrobe&&peasant,individualSode:individualWardrobe&&!peasant,individualCuirass:individualWardrobe&&!peasant,individualForecloth:individualWardrobe&&!peasant,individualHelmet:individualWardrobe&&!peasant,individualWaistPanels:individualWardrobe&&!peasant,individualFarmerWaistKnot:individualWardrobe&&peasant});pool.push(o);front.add(o);const q=fieldMaterials(o);quality.push(q);q(lo)}
   o.visible=true;return o
  }
  const silver=new T.MeshStandardMaterial({color:0xf0f7fe,metalness:.19,roughness:.18,emissive:0x494546})
@@ -446,7 +446,11 @@ export function theater(canvas,imgs){
     const glint=live?0xffdfa3:0x535e65
     if(k===3)obj.children[0].material.emissive.setHex(glint)
     else silver.emissive.setHex(glint)
-   }else o.pose({...a,time:start?time-openingLength:t,lean:(a.advance||0)*.21})
+   }else{
+    // Keep ordinary individual walking on the same presentation clock as
+    // the distant batches. No world transform or simulation state changes.
+    o.pose({...a,phase:ordinaryPhase(a),time:start?time-openingLength:t,lean:(a.advance||0)*.21})
+   }
    if(dis<6.3)soles(o)
    if(a.recoil>.28)dust(a.x,o.position.y+.105,-a.d,.37)
   }

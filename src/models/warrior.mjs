@@ -302,9 +302,37 @@ function distantPeasantCollar(geo,rearStraps=false){
  geo.setIndex(repaired)
  return geo
 }
+function distantFarmerWaistKnot(geo){
+ const knot=new Surface()
+ // Transfer the three existing D1 belt wraps and their loose end, at
+ // their authored heights. Remove only the old low belt's two-ring faces.
+ knot.loft(0x9d7649,7,[[.063,.185,.148],[.146,.185,.148]])
+ for(let j=0;j<3;j++){
+  const y=.068+j*.024
+  knot.loft(j===1?0x765634:hemp,7,[[y,.183,.146],[y+.008,.19,.152],[y+.022,.181,.148]],-PI,PI,
+   ([x,h,z],a)=>[x,h+.012*sin(a+.56*j)+.005*sin(6*a+j),z,1+.19*cos(16*a+j)])
+ }
+ knot.line(hemp,.016,[[.04,.11,.149],[.071,.114,.161],[.081,.07,.158],[.109,-.106,.175,.55]],5)
+ // The same body-space cloth patina as the original low model.
+ for(let i=0;i<knot.p.length;i+=3){
+  const x=knot.p[i],y=knot.p[i+1],z=knot.p[i+2]
+  const grain=sin(193*x+89*z+203*y)*cos(279*y-613*x+341*z),stain=cos(x*35+z*32+y*18)*sin(y*71+z*21)
+  const shade=.92+.17*grain+.16*stain
+  for(let j=0;j<3;j++)knot.c[i+j]*=shade
+ }
+ const g=knot.bake(),count=geo.attributes.position.count,idx=[]
+ for(let j=0;j<geo.index.count;j+=3){
+  const tri=Array.from(geo.index.array.subarray(j,j+3))
+  if(tri.every(i=>i>=42&&i<56))continue
+  idx.push(...tri)
+ }
+ idx.push(...Array.from(g.index.array,i=>i+count))
+ for(const attr of ['position','color','normal'])geo.setAttribute(attr,new T.Float32BufferAttribute([...geo.attributes[attr].array,...g.attributes[attr].array],3))
+ geo.setIndex(idx);geo.computeBoundingBox();geo.computeBoundingSphere();g.dispose();return geo
+}
 const bodyProfile=(lo,hi,w,d,x=0,z=0)=>[[lo,.001,.001,z,x,.62],[lo+.006,w,d,z,x,.75],[hi-.004,w,d,z,x],[hi,.001,.001,z,x]]
 const SODE_SECTIONS={"-1":[[[0.022205,-0.347745,0.051631],[0.049162,-0.333643,-0.042381],[-0.0,-0.329954,-0.066976],[-0.05915,-0.33481,-0.034603],[-0.05664,-0.343469,0.023124]],[[0.041051,-0.255465,0.089764],[0.038602,-0.228982,-0.086786],[-0.08459,-0.226289,-0.104737],[-0.132653,-0.243983,0.01322],[-0.055207,-0.2612,0.127997]],[[0.072602,-0.109313,0.022086],[0.059065,-0.096557,-0.062952],[-0.051,-0.08477,-0.141536],[-0.145007,-0.105965,-0.000235],[-0.050448,-0.126842,0.138945]],[[0.032224,-0.110188,0.094587],[0.05911,-0.086596,-0.06269],[-0.053039,-0.074787,-0.141423],[-0.145868,-0.095823,-0.001179],[-0.057948,-0.116486,0.136575]],[[0.04313,0.048067,0.099554],[0.066062,0.067666,-0.031106],[-0.027369,0.082975,-0.133169],[-0.105323,0.073903,-0.072689],[-0.086051,0.047528,0.103146]]],"1":[[[0.022205,-0.347745,0.051631],[0.068714,-0.34,0.0],[-0.0,-0.329954,-0.066976],[-0.052205,-0.333226,-0.045159],[-0.050934,-0.34191,0.012736]],[[0.055609,-0.261175,0.127832],[0.132653,-0.243983,0.01322],[0.08459,-0.226289,-0.104737],[-0.038602,-0.228982,-0.086786],[-0.041051,-0.255465,0.089764]],[[0.058271,-0.126369,0.135796],[0.145001,-0.106034,0.000229],[0.051,-0.08477,-0.141536],[-0.062758,-0.096084,-0.066108],[-0.033226,-0.120705,0.098036]],[[0.058003,-0.11648,0.136536],[0.145839,-0.096172,0.001146],[0.053039,-0.074787,-0.141423],[-0.062759,-0.08613,-0.065802],[-0.033836,-0.110734,0.098223]],[[0.086051,0.047528,0.103146],[0.105323,0.073903,-0.072689],[0.027369,0.082975,-0.133169],[-0.066062,0.067666,-0.031106],[-0.04313,0.048067,0.099554]]]}
-function wardrobe({team,chief,peasant,detail,individualSode,individualCuirass,individualForecloth,individualShinwrap,sourceLibrary}){
+function wardrobe({team,chief,peasant,detail,individualSode,individualCuirass,individualForecloth,individualShinwrap,individualHelmet,individualWaistPanels,sourceLibrary}){
  const rich=detail>1,med=detail>0,command=chief&&rich&&!peasant,n=command?14:[7,10,18][detail]
  const laq=chief?0x24262c:team?0x20374b:0x93291c,
        rim=chief?gold:team?0xb6a582:0xbf884d,
@@ -313,7 +341,7 @@ function wardrobe({team,chief,peasant,detail,individualSode,individualCuirass,in
        trousers=chief?0x252535:peasant?0x494739:team?0x292f3a:0x342729
  let library={}
  const piece=(name,fn)=>{
-  if(sourceLibrary&&!(individualSode&&(name==='upper-1'||name==='upper1'))&&!(individualCuirass&&name==='body')&&!(individualForecloth&&name.startsWith('fore'))&&!(individualShinwrap&&name==='shin')){library[name]=sourceLibrary[name];return}
+  if(sourceLibrary&&!(individualSode&&(name==='upper-1'||name==='upper1'))&&!(individualCuirass&&name==='body')&&!(individualForecloth&&name.startsWith('fore'))&&!(individualShinwrap&&name==='shin')&&!(individualHelmet&&name==='head')&&!(individualWaistPanels&&name.startsWith('apron'))){library[name]=sourceLibrary[name];return}
   const o=new Surface(),m=med?new Surface():o
   const textile=name==='body'||name.startsWith('upper')||name==='skirt'||name==='thigh'||name.startsWith('apron')
   fn(o,m)
@@ -415,10 +443,31 @@ function wardrobe({team,chief,peasant,detail,individualSode,individualCuirass,in
   piece('head',o=>{
    o.loft(skin,6,[[.001,.033,.049,.04,0,.46],[.075,.091,.106,.008],[.126,.092,.105,0,0,.5],[.188,.084,.101,0,0,.25]])
    o.loft(peasant?hemp:iron,8,peasant?[[.134,.174,.215,0,0,.5],[.145,.2,.227],[.269,.017,.022]]:[[.137,.139,.188,0,0,.4],[.152,.144,.182],[.18,.13,.146],[.259,.095,.101],[.297,.017,.017]])
-   o.loft(peasant?hair:laq,6,[[.005,peasant?.083:.16,peasant?.095:.166,-.01,0,.35],[.025,peasant?.086:.16,peasant?.1:.172,-.01],[.169,peasant?.099:.134,peasant?.107:.14,-.012,0,.48]],.91,tau-.91)
+   if(individualHelmet){
+    // D1's ornamental three neck-guard rows, sampled along the low
+    // silhouette; keep the original head, face and dome.
+    const rows=[[.005,laq,.45],[.014,rim,.95],[.025,laq,.85],
+     [.055,iron,.55],[.064,braid,1.05],[.074,laq,.85],
+     [.11,iron,.55],[.119,braid,1.05],[.129,iron,.85],
+     [.169,iron,.66]]
+    const base=o.p.length/3
+    for(let j=0;j<rows.length;j++)for(let k=0;k<=6;k++){
+     // Retain all three exact D0 section rings and interpolate between
+     // them; the ornament changes the colour, not the supporting contour.
+     const [y,col,b]=rows[j],a=mix(.91,tau-.91,k/6),u=max(0,(y-.025)/.144),v=min(1,(y-.005)/.02)
+     o.vertex(mix(.16,.134,u)*sin(a),y,mix(-.01,-.012,u)+mix(mix(.166,.172,v),.14,u)*cos(a),col,b)
+     if(j&&k<6){const h=base+j*7+k,l=h+1;o.i.push(h-7,l-7,h,l-7,l,h)}
+    }
+   }else o.loft(peasant?hair:laq,6,[[.005,peasant?.083:.16,peasant?.095:.166,-.01,0,.35],[.025,peasant?.086:.16,peasant?.1:.172,-.01],[.169,peasant?.099:.134,peasant?.107:.14,-.012,0,.48]],.91,tau-.91)
    for(let s of sides){
     o.line(hair,.006,[[.011*s,.114,.109],[.061*s,.12,.092]],3)
-    if(!peasant)o.line(rim,.022,[[0,.157,.186],[s*.087,.195,.148],[s*.139,.297,.091,.05]],3)
+    if(individualHelmet){
+     // Exact decorative crest polygon of the existing ordinary D1 helmet.
+     const pts=team?[[0,.167,.174],[.082*s,.194,.16],[.214*s,.298,.067],[.136*s,.211,.138],[.043*s,.165,.182]]:
+       [[0,.167,.174],[.068*s,.206,.16],[.156*s,.346,.077],[.138*s,.234,.142],[.043*s,.165,.182]]
+     if(s===1)pts.reverse()
+     o.plate(gold,pts,.009)
+    }else if(!peasant)o.line(rim,.022,[[0,.157,.186],[s*.087,.195,.148],[s*.139,.297,.091,.05]],3)
    }
   })
   piece('skirt',o=>o.loft(trousers,6,[[-.197,.243,.195,0,0,.52],[.071,.169,.138]]))
@@ -426,7 +475,21 @@ function wardrobe({team,chief,peasant,detail,individualSode,individualCuirass,in
    if(!peasant)piece('apron'+s,o=>{
     for(let a of [-1,1]){
      let m=s*1.57+a*.77
-     o.loft(laq,3,[[-.201,.294,.235,0,-s*.116,.48],[-.189,.295,.238,0,-s*.116],[.061,.201,.147,0,-s*.116,.53]],m-.723,m+.723)
+     if(individualWaistPanels){
+      // Read the three decorative rows of the existing D1 waist panels
+      // on the unchanged low silhouette and its original broad panels.
+      const shade=team?0x24272b:0x782119
+      const rows=[[-.201,rim,.87],[-.189,shade,.74],
+       [-.131,shade,.82],[-.119,iron,.85],[-.099,laq,.94],
+       [-.045,laq,.82],[-.033,iron,.85],[-.013,shade,.9],[.061,laq,.53]]
+      const base=o.p.length/3
+      for(let j=0;j<rows.length;j++)for(let k=0;k<=3;k++){
+       const [y,col,b]=rows[j],q=max(0,(y+.189)/.25),v=min(1,(y+.201)/.012),t=mix(m-.723,m+.723,k/3)
+       const w=mix(mix(.294,.295,v),.201,q),d=mix(mix(.235,.238,v),.147,q)
+       o.vertex(-s*.116+w*sin(t),y,d*cos(t),col,b)
+       if(j&&k<3){const h=base+j*4+k,l=h+1;o.i.push(h-4,l-4,h,l-4,l,h)}
+      }
+     }else o.loft(laq,3,[[-.201,.294,.235,0,-s*.116,.48],[-.189,.295,.238,0,-s*.116],[.061,.201,.147,0,-s*.116,.53]],m-.723,m+.723)
     }
    })
    piece('upper'+s,o=>{
@@ -1291,11 +1354,14 @@ function handFrame(out,axis){
  right.normalize()
  return out.setFromRotationMatrix(basis.makeBasis(right,axis,basisZ.crossVectors(right,axis)))
 }
-export function warrior({team=0,peasant=false,chief=false,detail=1,distantCollar=false,individualSode=false,individualCuirass=false,individualForecloth=false,rearStraps=false,individualShinwrap=false}={}){
+export function warrior({team=0,peasant=false,chief=false,detail=1,distantCollar=false,individualSode=false,individualCuirass=false,individualForecloth=false,rearStraps=false,individualShinwrap=false,individualHelmet=false,individualWaistPanels=false,individualFarmerWaistKnot=false}={}){
  detail=Math.min(2,Math.max(0,detail|0))
  individualShinwrap=!!individualShinwrap&&peasant&&detail===0
  rearStraps=!!rearStraps&&peasant&&detail===0
  distantCollar=!!distantCollar&&peasant&&detail===0
+ individualFarmerWaistKnot=!!individualFarmerWaistKnot&&peasant&&!chief&&detail===0
+ individualWaistPanels=!!individualWaistPanels&&!peasant&&!chief&&detail===0
+ individualHelmet=!!individualHelmet&&!peasant&&!chief&&detail===0
  individualSode=!!individualSode&&!peasant&&!chief&&detail===0
  individualCuirass=!!individualCuirass&&!peasant&&!chief&&detail===0
  individualForecloth=!!individualForecloth&&!peasant&&!chief&&detail===0
@@ -1312,10 +1378,26 @@ export function warrior({team=0,peasant=false,chief=false,detail=1,distantCollar
   if(!libraries.has(visualKey))libraries.set(visualKey,wardrobe({team,peasant,chief,detail,individualSode,individualCuirass,individualForecloth,sourceLibrary:lib}))
   lib=libraries.get(visualKey)
  }
+ if(individualHelmet){
+  const helmetKey=key+'/helmet'
+  if(!libraries.has(helmetKey))libraries.set(helmetKey,wardrobe({team,peasant,chief,detail,individualHelmet:true,sourceLibrary:libraries.get(key)}))
+  lib={...lib,head:libraries.get(helmetKey).head}
+ }
+ if(individualWaistPanels){
+  const panelsKey=key+'/waist-panels'
+  if(!libraries.has(panelsKey))libraries.set(panelsKey,wardrobe({team,peasant,chief,detail,individualWaistPanels:true,sourceLibrary:libraries.get(key)}))
+  const panels=libraries.get(panelsKey)
+  lib={...lib,'apron-1':panels['apron-1'],apron1:panels.apron1}
+ }
  if(individualShinwrap){
   const shinKey=key+'/shinwrap/'+(+distantCollar)+'/'+(+rearStraps)
   if(!libraries.has(shinKey))libraries.set(shinKey,wardrobe({team,peasant,chief,detail,individualShinwrap:true,sourceLibrary:lib}))
   lib=libraries.get(shinKey)
+ }
+ if(individualFarmerWaistKnot){
+  const knotKey=key+'/waist-knot/'+(+distantCollar)+'/'+(+(distantCollar&&rearStraps))
+  if(!libraries.has(knotKey))libraries.set(knotKey,distantFarmerWaistKnot(lib.body.clone()))
+  lib={...lib,body:libraries.get(knotKey)}
  }
  const model=new T.Group()
  model.name=chief?'大将':peasant?'農民兵':'鎧武者'
