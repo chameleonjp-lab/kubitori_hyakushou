@@ -30,6 +30,8 @@ function battalion(scene){
  const lib=[]
  const still=lacquer(false,T.DoubleSide),mat=still.clone()
  mat.defines.POSE_BLEND=1
+ // Ordinary distant farmer walking only. Reuse geometry and existing ready pose.
+ const entering=mat.clone();entering.defines.READY_PRESENTATION=1
  // Keep straw hats and spear carriers distinct from plated swordsmen
  // at the cut to articulated joints. Keep both ends of the bow draw in one batch.
  const kinds=3,cycle=8,march=kinds*cycle,bow=march*2,wait=bow+2,perSide=wait+kinds
@@ -73,10 +75,18 @@ function battalion(scene){
   const pose=i%perSide,mesh=lib[i],geo=mesh.geometry
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   if(pose>bow)continue
+  const ordinaryFarmerMarch=pose>=march+2*cycle&&pose<bow
+  if(ordinaryFarmerMarch){
+   mesh.material=entering
+   const base=i-pose,readyGeo=lib[base+wait+2].geometry
+   geo.setAttribute('readyPosition',readyGeo.attributes.position)
+   geo.setAttribute('readyNormal',readyGeo.attributes.normal)
+  }
   const next=lib[(pose+1)%cycle||pose===bow?i+1:i+1-cycle].geometry
   geo.setAttribute('nextPosition',next.attributes.position)
   geo.setAttribute('nextNormal',next.attributes.normal)
-  geo.setAttribute('phaseMix',new T.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count),1).setUsage(T.DynamicDrawUsage))
+  const width=ordinaryFarmerMarch?2:1
+  geo.setAttribute('phaseMix',new T.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count*width),width).setUsage(T.DynamicDrawUsage))
  }
  const dummy=new T.Object3D()
  return {
@@ -90,9 +100,13 @@ function battalion(scene){
    const b=lib[a.team*perSide+pose]
    if(b.count>=b.instanceMatrix.count)return
    dummy.position.set(a.x,earth(a.x,a.d),-a.d)
-   dummy.rotation.y=a.yaw+(ready?.019*sin(a.phase*.24):0)
+   const enteringWalk=b.material===entering
+   const u=enteringWalk?clamp((a.advance-.08)/.08):1
+   const stride=u*u*(3-2*u)
+   dummy.rotation.y=a.yaw+((ready?1:enteringWalk?1-stride:0)*.019*sin(a.phase*.24))
    dummy.updateMatrix()
-   if(pose<=bow)b.geometry.attributes.phaseMix.setX(b.count,pose===bow?clamp(a.strike||0):phase-frame)
+   if(enteringWalk)b.geometry.attributes.phaseMix.setXY(b.count,phase-frame,stride)
+   else if(pose<=bow)b.geometry.attributes.phaseMix.setX(b.count,pose===bow?clamp(a.strike||0):phase-frame)
    b.setMatrixAt(b.count++,dummy.matrix)
   },
   flush(){
@@ -100,7 +114,7 @@ function battalion(scene){
     o.visible=!!o.count
     if(!o.visible)continue
     activeRange(o.instanceMatrix,o.count)
-    if(o.material===mat)activeRange(o.geometry.attributes.phaseMix,o.count)
+    if(o.material===mat||o.material===entering)activeRange(o.geometry.attributes.phaseMix,o.count)
    }
   }
  }

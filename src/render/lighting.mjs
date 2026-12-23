@@ -21,7 +21,13 @@ export function lacquer(metal=false,facing=T.FrontSide){
   #ifdef POSE_BLEND
    attribute vec3 nextPosition;
    attribute vec3 nextNormal;
-   attribute float phaseMix;
+   #ifdef READY_PRESENTATION
+    attribute vec3 readyPosition;
+    attribute vec3 readyNormal;
+    attribute vec2 phaseMix;
+   #else
+    attribute float phaseMix;
+   #endif
   #endif
   vec3 shadeFace(vec3 n,vec3 point,vec3 tint,float fog){
     vec3 toEye=normalize(cameraPosition-point);
@@ -54,8 +60,13 @@ export function lacquer(metal=false,facing=T.FrontSide){
     #include <morphtarget_vertex>
     #include <morphnormal_vertex>
     #ifdef POSE_BLEND
-     transformed=mix(position,nextPosition,phaseMix);
-     objectNormal=mix(normal,nextNormal,phaseMix);
+     #ifdef READY_PRESENTATION
+      transformed=mix(readyPosition,mix(position,nextPosition,phaseMix.x),phaseMix.y);
+      objectNormal=mix(readyNormal,mix(normal,nextNormal,phaseMix.x),phaseMix.y);
+     #else
+      transformed=mix(position,nextPosition,phaseMix);
+      objectNormal=mix(normal,nextNormal,phaseMix);
+     #endif
     #endif
     vec4 world=transform*vec4(transformed,1.);
     #ifdef FITTED_CLOTH
