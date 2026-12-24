@@ -1,17 +1,19 @@
+import {checkpoint,checkpointKey,halfway} from './core/checkpoint.mjs'
+import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
 import {cues,description,openingLength,orderAt} from './render/opening.mjs'
 import {fx,quiet,unlock} from './audio/sound.mjs'
 import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
-import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=title1'
+import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=camp1'
 import {brush,rankBrush,clearBrush} from './ui/brush.mjs'
 import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs'
 import {entryTime,entryView} from './core/entry.mjs'
 import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs'
 import {openingRecord,runRecord,stallNote} from './core/frames.mjs'
 import {theater} from './render/paint.mjs'
-const countStart=setupStarts(window)
+const countStart=setupStarts(window),camp=checkpoint()
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let recording,runStats,fall,stage,backdropReady=false,hints=true,lastStall=null
 let frameBegin=null,renderBegin,frameEnd
@@ -58,7 +60,16 @@ function soundLabel(){
 function toggle(){sound=!sound;try{localStorage.setItem('sekigahara/sound',sound?'on':'off')}catch{}
  unlock(sound);soundLabel()
 }
+function refreshCamp(){
+ const available=camp.available()
+ for(const button of document.querySelectorAll('#continue,#options .continue')){
+  button.hidden=!available
+  button.disabled=!ready||!available
+  button.textContent=campText(lang.locale).resume
+ }
+}
 function heading(){
+ refreshCamp()
  $('#start').textContent=ready?lang.start:lang.loading
 }
 function help(){
@@ -103,6 +114,7 @@ function dialog(era,title,desc,options){
  for(let [label,fn] of options){
   let el=document.createElement('button');el.textContent=label
   if(!$('#options').children.length)el.className='brush'
+  if(fn===continueRun)el.className='continue'
   let armed=false;el.onpointerdown=()=>armed=true;el.onpointercancel=()=>armed=false;el.onclick=e=>{if(armed||e.detail===0)fn();armed=false};$('#options').append(el)
  }
 }
@@ -110,11 +122,12 @@ const milestone=$('#milestone'),passage=$('#passage')
 // Announce a first crossing only. The simulation's sector never decreases,
 // so neither a retreat nor a resume can replay the signal.
 let shoutUntil=-1
-function signal(){
+function signal(saved){
  const n=r.cp/sector
  if(!lang.shouts[n-1]||dangerRange(r)||markUntil>r.time)return
  passage.dataset.stage=String(n)
- passage.innerHTML='<small>'+r.cp+' m</small><strong>'+lang.shouts[n-1]+'</strong>'
+ const caption=saved?' · '+campText(lang.locale).saved:''
+ passage.innerHTML='<small>'+r.cp+' m'+caption+'</small><strong>'+lang.shouts[n-1]+'</strong>'
  passage.hidden=false
  passage.style.opacity='1'
  shoutUntil=r.time+1.18
@@ -157,11 +170,15 @@ function score(){
 function enterCamp(){
  if(!r.entered||r.d<edge||mode!=='run')return
  // Freeze the score at the threshold. Only the presentation clock moves.
+ camp.clear()
  mode='entry';entry=0;queue=[];held.clear();dismissMark()
  $('#game').classList.add('entering')
  $('#gate').innerHTML=japanese()?clearBrush():lang.gate;$('#gate').hidden=false
  document.fonts?.load('24px YujiEnding').catch(()=>{})
  quiet(false);fx('finish')
+}
+function campNote(){
+ return r.resumed?'<div class="campNote">'+campText(lang.locale).note+'</div>':''
 }
 function victory(){
  mode='done'
@@ -169,7 +186,7 @@ function victory(){
  $('#game').classList.add('cleared')
  dismissEnding()
  prepareShare(r,metres(r.d),true)
- dialog(lang.gate,lang.win,record(r,metres),[[lang.again,start],[lang.send,shareResult],[lang.story,reread],[lang.home,home]])
+ dialog(lang.gate,lang.win,record(r,metres)+campNote(),[[lang.again,start],[lang.send,shareResult],[lang.story,reread],[lang.home,home]])
  const dust=$('#goldDust')
  for(let j=0;j<32;j++){
   const leaf=document.createElement('i')
@@ -199,19 +216,25 @@ function turnLeaf(){
  if(entry<secondLeaf)openLeaf(secondLeaf)
  else victory()
 }
-function start(){
+function continueRun(){
+ const saved=camp.resume()
+ if(!saved)return refreshCamp()
+ start(saved)
+}
+function start(saved=null){
  if(!ready||!['home','failed','done'].includes(mode))return
  dismissEnding()
  recall()
- const retry=mode==='failed'
- if(!retry)recording=openingRecord()
+ const retry=mode==='failed'||saved!==null
+ if(!retry||!recording)recording=openingRecord()
  fall=null;entry=0;quiet(false)
- lastStall=null;runStats=runRecord();r=runner();t=0
+ lastStall=null;runStats=runRecord();r=saved??runner();t=r.time
+ lastMetre=lastCount=lastGauge=-1;previous=-1
  $('#game').classList.remove('cleared','failed','falling','entering')
  $('#home').hidden=true;$('#overlay').hidden=true;field.hidden=$('#hud').hidden=false
  mode=retry?'run':'opening'
  countStart()
- reset();unlock(sound);fx('battle',retry?openingLength:0);paint()
+ reset();unlock(sound);fx('battle',retry?openingLength+r.time:0);paint()
 }
 function pausePanel(){
  dialog(lang.era,lang.pause,(mode==='opening'?description(t)+'<br>':'')+score(),[
@@ -243,8 +266,9 @@ function finishFall(){
  const why=r.hit.rear?lang.rearNote:hints&&tip?'<b class="lesson">'+tip+'</b>':''
  const title=japanese()?rankBrush(r.next):'<strong class="rank">'+rank(r.next)+'</strong>'
  prepareShare(r,metres(r.d),false)
- dialog(r.hit.rear?lang.rear:r.hit.wrong?lang.wrong:lang.fail,r.hit.rear?lang.lost:lang.attacks[r.hit.k],title+score()+why,
-  [[lang.retry,start],[lang.send,shareResult],[lang.home,home]])
+ dialog(r.hit.rear?lang.rear:r.hit.wrong?lang.wrong:lang.fail,r.hit.rear?lang.lost:lang.attacks[r.hit.k],title+score()+campNote()+why,
+  [[lang.retry,start],[campText(lang.locale).resume,continueRun],[lang.send,shareResult],[lang.home,home]])
+ refreshCamp()
  fx('result',r.next)
 }
 function update(){
@@ -257,7 +281,7 @@ function update(){
  if(mode==='run'){
   const prior=r.cp
   step(r,battleEvent)
-  if(!r.hit&&!r.entered&&r.cp>prior)signal()
+  if(!r.hit&&!r.entered&&r.cp>prior)signal(r.cp===halfway&&camp.save(r))
   const near=threat()
   if(Math.floor((r.time-dt)*4)!==Math.floor(r.time*4)&&r.a!==1&&r.a!==0)fx('step')
   if(Math.floor((r.time-dt)*2)!==Math.floor(r.time*2))fx('field',{near})
@@ -416,6 +440,9 @@ window.onresize=()=>{if(mode!=='done'&&!(mode==='entry'&&entry>=entryTime)&&(w>h
 $('#turnPage').onclick=turnLeaf
 $('#talePause').onclick=pause
 $('#endSound').onclick=()=>{if(mode==='done'){toggle();if(sound)fx('triumph')}}
+$('#continue').onclick=continueRun
+window.addEventListener('pageshow',refreshCamp)
+window.addEventListener('storage',e=>{if(e.key===checkpointKey||e.key===null)refreshCamp()})
 $('#start').onclick=()=>start();$('#pause').onclick=pause
 $('.sound').onclick=toggle;setupLanguage(translate)
 $('#how').onclick=help
