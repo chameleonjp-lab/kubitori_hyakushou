@@ -3,7 +3,7 @@ import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
 import {description,openingLength,orderAt} from './render/opening.mjs'
-import {fx,quiet,unlock} from './audio/sound.mjs?v=se1'
+import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=se1'
 import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
 import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=camp1'
@@ -125,14 +125,15 @@ const milestone=$('#milestone'),passage=$('#passage')
 let shoutUntil=-1
 function signal(saved){
  const n=r.cp/sector
- if(!lang.shouts[n-1]||dangerRange(r)||markUntil>r.time)return
+ if(!lang.shouts[n-1])return
+ fx('signal',n)
+ if(dangerRange(r)||markUntil>r.time)return
  passage.dataset.stage=String(n)
  const caption=saved?' · '+campText(lang.locale).saved:''
  passage.innerHTML='<small>'+r.cp+' m'+caption+'</small><strong>'+lang.shouts[n-1]+'</strong>'
  passage.hidden=false
  passage.style.opacity='1'
  shoutUntil=r.time+1.18
- fx('signal',n)
 }
 let markUntil=-1
 function dismissMark(){
@@ -242,6 +243,7 @@ function pausePanel(){
  [lang.resume,()=>{if(document.hidden)return
  reset();paused=false;$('#overlay').hidden=true;unlock(sound);if(mode==='entry')fx('resumeFinish',entry)
  else if(mode==='opening'||mode==='run')fx('battle',mode==='opening'?t:openingLength+r.time,r.next)
+ resumeAudio()
  if(mode==='entry'&&entry>=entryTime)tale.show(entry)
  paint()}],
  [sound?lang.mute:lang.unmute,()=>{toggle();quiet();pausePanel()}],
@@ -253,7 +255,7 @@ function pausePanel(){
 function pause(){
  if(mode==='failed'||mode==='done'){quiet();return}
  if(paused||!['run','opening','fall','entry'].includes(mode))return
- paused=true;reset();previewNext();quiet()
+ paused=true;reset();previewNext();pauseAudio()
  if(mode==='entry'){$('#tale').hidden=true;$('#gate').hidden=true}
  pausePanel()
 }
@@ -302,7 +304,7 @@ function update(){
   if(r.hit){
    mode='fall'
    queue=[];held.clear();dismissMark()
-   quiet(false)
+   endBattle(r.hit,r.focus)
    fall=defeat(r)
    $('#game').classList.add('falling')
    advanceDefeat(fall,0,fallSound)

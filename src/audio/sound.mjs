@@ -1,9 +1,10 @@
+import {volley} from '../core/front.mjs'
 import {resultTier} from './fanfare.mjs'
 import {celebration} from '../ui/ending.mjs'
 import {cues,untrimmed} from './selection.mjs'
 
 const intro=8.8,period=64,voiceLimit=18
-const buffers=new Map(),pending=new Map(),active=new Set(),idle=[[],[]]
+const buffers=new Map(),pending=new Map(),active=new Map(),idle=[[],[]]
 let ctx,decoder,enabled=true,silent=false,music,epoch=0,rankKey,stepNumber=0,hoofNumber=0
 const rankName=n=>'rank'+resultTier(n)+(resultTier(n)===5?'-c':'-b')
 
@@ -47,12 +48,12 @@ function anticipate(n){
  if(key!==rankKey){
   buffers.delete(rankKey)
   rankKey=key
-  load(key)
  }
+ if(!buffers.has(key))load(key)
  if(n>=60){load('finish-b');load('triumph-b')}
 }
-function track(a,release){
- active.add(a)
+function track(a,release,state){
+ active.set(a,state)
  a.onended=()=>{
   if(!active.delete(a))return
   a.onended=null
@@ -67,19 +68,27 @@ function strip(withPan){
  pan?.connect(gain);gain.connect(ctx.destination)
  return {gain,pan,pool}
 }
-function play(buffer,at,duration,level,pan=0,delay=0,priority=false){
+function play(buffer,at,duration,level,pan=0,delay=0,priority=false,cue=null){
  if(!buffer||duration<=0||active.size>=voiceLimit-(priority?0:1))return
  const a=ctx.createBufferSource(),channel=strip(!!(pan&&ctx.createStereoPanner))
  a.buffer=buffer
  channel.gain.gain.value=level
  if(channel.pan)channel.pan.pan.value=Math.max(-1,Math.min(1,pan))
  a.connect(channel.pan||channel.gain)
- track(a,()=>channel.pool.push(channel))
- a.start(ctx.currentTime+delay,at,duration)
+ const when=ctx.currentTime+delay
+ track(a,()=>channel.pool.push(channel),cue?{cue,buffer,when,at,duration,level,pan,priority}:null)
+ a.start(when,at,duration)
 }
 function clip(name,level,pan=0,offset=0,delay=0,priority=false){
  const [bank,start,duration]=cues[name]
- play(buffers.get(bank),start+offset,duration-offset,level,pan,delay,priority)
+ const resumable=name==='opening'||name==='scene'?null:name
+ const data=buffers.get(bank)
+ if(data)return play(data,start+offset,duration-offset,level,pan,delay,priority,resumable)
+ // If the bank is still decoding, join only the remaining portion. Never
+ // replay a stale impact on top of a later attack or the result screen.
+ if(pending.has(bank))whenReady(bank,offset-delay,(data,age)=>{
+  play(data,start+Math.max(0,age),duration-Math.max(0,age),level,pan,Math.max(0,-age),priority,resumable)
+ })
 }
 // A late download may only join the still-current scene. Skip elapsed
 // audio, including when a saved run resumes partway through the BGM.
@@ -108,14 +117,55 @@ function score(name,offset,level){
   play(buffer,at,end-at,level,0,0,true)
  })
 }
-export function quiet(suspend=true){
+// A scheduled arrow flight can still be in the future when paused.
+// Preserve its remaining delay. Music and scene beds are sought separately
+// by the simulation clock, and a retry or return home discards this list.
+let frozen=[]
+export function pauseAudio(){
+ const paused=[]
+ if(ctx&&enabled){
+  const now=ctx.currentTime
+  for(const state of active.values()){
+   if(!state)continue
+   const age=now-state.when
+   if(age<state.duration)paused.push({...state,age})
+  }
+ }
+ quiet()
+ frozen=paused
+}
+export function resumeAudio(){
+ const paused=frozen
+ frozen=[]
+ if(!ctx||!enabled||silent||ctx.state==='closed')return
+ for(const {cue,buffer,age,at,duration,level,pan,priority} of paused){
+  const skip=Math.max(0,age)
+  play(buffer,at+skip,duration-skip,level,pan,Math.max(0,-age),priority,cue)
+ }
+}
+// The shot can land on the very tick that ends the run. Keep that
+// impact alive through the fall, without replaying it. An outer arrow
+// may reach the player before the centre of the volley lands.
+export function endBattle(hit,focus){
+ const direct=!hit.rear&&!hit.wrong&&focus?.id===hit.id
+ const impact=direct?(hit.k===2?'shellHit':volley(hit.k)?'hail':null):null
+ quiet(false,impact)
+ if(impact&&(!focus.danger||pending.has('clash')))fx(impact==='hail'?'hail':'boom',focus)
+}
+export function quiet(suspend=true,keep=null){
+ frozen=[]
  epoch++
  silent=suspend
  if(music){
-  music.source.stop();music.source.disconnect();music.gain.disconnect()
+  try{music.source.stop()}catch{}
+  music.source.disconnect();music.gain.disconnect()
   music=null
  }
- for(const a of active){try{a.stop()}catch{} a.onended?.()}
+ for(const [a,state] of active){
+  if(keep&&state?.cue===keep)continue
+  try{a.stop()}catch{}
+  a.onended?.()
+ }
  if(suspend)ctx?.suspend().catch(()=>{})
 }
 export function unlock(on){
@@ -123,6 +173,10 @@ export function unlock(on){
  if(!on)return quiet()
  try{
   if(!ctx||ctx.state==='closed'){
+   if(ctx){
+    quiet(false)
+    if(decoder===ctx)decoder=null
+   }
    idle[0].length=idle[1].length=0
    ctx=new (window.AudioContext||window.webkitAudioContext)()
   }
@@ -130,6 +184,7 @@ export function unlock(on){
   prepare()
  }catch{}
 }
+const originalSide=[1,1,1,-1,1,1,1,-1,-1,1,-1,1,1,1]
 function attack(e){
  const pan=.54*e.side,k=e.k
  // Cue the warning once. Direct shots already contain their bowstring.
@@ -140,12 +195,11 @@ function attack(e){
   clip('attack'+k,k===6?.40:.42,pan*.38,0,delay)
   return
  }
- if(k===2)clip('warnGun',.36,pan)
+ if(k===2)clip('warnGun',.31,pan)
  else if(k===7)clip('warnHorse',.33,pan)
  else if([1,3,4,10,12].includes(k))clip('warnBlade',.33,pan)
  // The audition clips are stereo; compensate for the original flank.
- const original=[1,1,1,-1,1,1,1,-1,-1,1,-1,1,1,1][k]
- clip('attack'+k,k===2?.55:k===7?.49:.70,e.side===original?0:.85*e.side)
+ clip('attack'+k,k===2?.52:k===7?.49:.66,e.side===originalSide[k]?0:.85*e.side)
 }
 export function fx(name,e,extra=false){
  if(name==='prepare')return prepare()
@@ -165,7 +219,10 @@ export function fx(name,e,extra=false){
  case 'signal':clip('flag'+e,.64);break
  case 'clear':{
   const n=e.id+1
-  if(n%5===0)anticipate(n)
+  if(n%5===0){
+   anticipate(n)
+   if(!buffers.has('honours')||!buffers.has('advance')||!buffers.has('clash'))prepare()
+  }
   clip('clear'+(n>0&&n<=60&&n%10===0?n:extra?5:1),extra?.76:.56,0,0,0,true)
   break
  }
@@ -175,7 +232,7 @@ export function fx(name,e,extra=false){
  case 'field':clip(e.near?'fieldNear':'field',.16);break
  case 'melee':clip('melee',.23,.62*e);break
  case 'warn':attack(e);break
- case 'boom':clip('shellHit',.74,e.side===1?0:-.85);break
+ case 'boom':clip('shellHit',.67,e.side===1?0:-.85);break
  case 'whistle':clip(name,.56,.56*e.side);break
  case 'hail':clip(name,.80,.56*e.side);break
  case 'cut':clip('bladeImpact',.63,e>0?.84:0);clip('cut',.37,.55*e);break
