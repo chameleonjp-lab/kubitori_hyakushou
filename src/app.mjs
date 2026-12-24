@@ -12,7 +12,7 @@ import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs'
 import {entryTime,entryView} from './core/entry.mjs'
 import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs'
 import {openingRecord,runRecord,stallNote} from './core/frames.mjs'
-import {theater} from './render/paint.mjs'
+import {theater} from './render/paint.mjs?v=v142a'
 const countStart=setupStarts(window),camp=checkpoint()
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let playedMoves=0

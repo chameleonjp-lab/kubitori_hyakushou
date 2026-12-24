@@ -174,8 +174,251 @@ class Surface {
   return geo
  }
 }
+function crestRidge(m,pts,s){
+ // The near and lightweight helmets have the same ridged crest.
+ const raw=s===1?pts.slice().reverse():pts,base=m.p.length/3
+ const middle=(a,b,d)=>[mix(a[0],b[0],.5),mix(a[1],b[1],.5),mix(a[2],b[2],.5)+d]
+ for(const q of pts)m.vertex(...q,gold)
+ m.vertex(...middle(raw[0],raw[4],.006),gold)
+ m.vertex(...middle(raw[1],raw[3],.014),gold)
+ const f=k=>base+(k<5&&s===1?4-k:k)
+ for(const tri of [[0,1,6],[0,6,5],[5,6,3],[5,3,4],[1,2,6],[6,2,3]]){
+  if(s===1)m.i.push(f(tri[0]),f(tri[2]),f(tri[1]))
+  else m.i.push(...tri.map(f))
+ }
+ const rear=base+7
+ for(const q of pts)m.vertex(q[0],q[1],q[2]-.009,gold,.54)
+ // The crescent is concave. A fan from its root folds a triangle
+ // across the notch, facing out from the back. Split at the inner elbow
+ // instead and mirror the *same* diagonals on both sides of the helmet.
+ const back=k=>rear+(s===1?4-k:k)
+ for(const [a,b,c] of [[0,1,4],[1,3,4],[1,2,3]]){
+  if(s===1)m.i.push(back(a),back(b),back(c))
+  else m.i.push(back(a),back(c),back(b))
+ }
+ for(let k=0;k<5;k++){
+  const j=(k+1)%5;m.i.push(base+k,rear+k,base+j,base+j,rear+k,rear+j)
+ }
+}
+// The original B farmer's neck is skin. Recover that linear pigment
+// on the existing narrow A rings, without changing their baked shading.
+function farmerNeckDelta(c,team){
+ const cloth=new T.Color(team?0x5b6656:0x8b613c),neck=new T.Color(skin)
+ const ratio=[neck.r/cloth.r,neck.g/cloth.g,neck.b/cloth.b],delta=new Array(c.length).fill(0)
+ for(let i=4*7*3;i<6*7*3;i++)delta[i]=Math.fround(c[i]*ratio[i%3])-c[i]
+ return delta
+}
+// Partition the actual torso instead of stacking nearly coplanar layers.
+function distantPeasantCollar(geo,team){
+ const p=geo.attributes.position.array,n=geo.attributes.normal.array,c=geo.attributes.color.array,i=geo.index.array
+ const pos=[],norm=[],color=[],idx=[],base=p.length/3
+ // Keep the original color in the exact vertex-order key and every
+ // split. Carry only the display delta alongside it, then apply it
+ // after the existing partition and conformation are complete.
+ const neckDelta=farmerNeckDelta(c,team)
+ // Reuse an index only when all nine GPU attribute floats match bit for bit.
+ // In particular, keep distinct collar/cloth vertices along the colour seam.
+ const ids=new Map(),raw=new Float32Array(9),bits=new Uint32Array(raw.buffer)
+ const key=(xyz,no,col)=>{raw.set(xyz,0);raw.set(no,3);raw.set(col,6);return bits.join('/')}
+ for(let j=0;j<base;j++)ids.set(key(p.subarray(3*j,3*j+3),n.subarray(3*j,3*j+3),c.subarray(3*j,3*j+3)),j)
+ const vertex=(xyz,no,col,delta=[0,0,0])=>{
+  const k=key(xyz,no,col),known=ids.get(k)
+  if(known!==undefined)return known
+  const at=base+pos.length/3
+  ids.set(k,at);pos.push(...xyz);norm.push(...no);color.push(...col);neckDelta.push(...delta);return at
+ }
+ const cross=(a,b)=>a[0]*b[1]-a[1]*b[0],sub=(a,b)=>[a[0]-b[0],a[1]-b[1]]
+ const area=poly=>poly.length<3?0:poly.reduce((s,a,k)=>s+cross(a,poly[(k+1)%poly.length]),0)/2
+ const clean=poly=>{
+  let out=poly.filter((x,k)=>Math.hypot(...sub(x,poly[(k+poly.length-1)%poly.length]))>1e-10)
+  // Remove collinear boundary points without changing the surface.
+  for(let again=true;again&&out.length>=3;){
+   again=false
+   for(let k=0;k<out.length;k++){
+    const u=sub(out[k],out[(k+out.length-1)%out.length]),v=sub(out[(k+1)%out.length],out[k])
+    if(Math.abs(cross(u,v))<1e-12&&u[0]*v[0]+u[1]*v[1]>=0){out.splice(k,1);again=true;break}
+   }
+  }
+  return out.length>=3?out:[]
+ }
+ const clip=(poly,a,b,side)=>{
+  if(!poly.length)return []
+  const edge=sub(b,a),out=[]
+  let q=poly[poly.length-1],dq=side*cross(edge,sub(q,a))
+  for(const r of poly){
+   const dr=side*cross(edge,sub(r,a))
+   if((dq>=-1e-12)!==(dr>=-1e-12)){const t=dq/(dq-dr);out.push([q[0]+(r[0]-q[0])*t,q[1]+(r[1]-q[1])*t])}
+   if(dr>=-1e-12)out.push(r)
+   q=r;dq=dr
+  }
+  return clean(out)
+ }
+ const partition=(poly,quad)=>{
+  let inside=poly
+  const outside=[]
+  for(let j=0;j<4;j++){
+   const a=quad[j],b=quad[(j+1)%4],q=clip(inside,a,b,-1)
+   if(area(q)>1e-12)outside.push([q,false])
+   inside=clip(inside,a,b,1)
+   if(area(inside)<1e-12)return [[poly,false]] // no intersection
+  }
+  return [...outside,[inside,true]]
+ }
+ // Average linear RGB of the broad hemp collar in the middle-detail
+ // wardrobe; constant across teams. Four quads form the crossed folds.
+ const hempCollar=[.372849687623481,.264505031829079,.1424795735705023],w=.018,quads=[]
+ for(const sign of sides){
+  const centers=[[sign*.047,.520],[sign*.055,.480],[-sign*.055,.335]]
+  for(let k=0;k<2;k++){
+   const [top,bottom]=centers.slice(k,k+2)
+   quads.push([[top[0]-w,top[1]],[bottom[0]-w,bottom[1]],[bottom[0]+w,bottom[1]],[top[0]+w,top[1]]])
+  }
+ }
+ // Carry the two D1 rear leather diagonals from their existing shoulder
+ // and hip anchors onto the original back cloth, without a second surface.
+ const rearTint=new T.Color(hide).multiplyScalar(.92).toArray(),rearQuads=[]
+ for(const s of sides){
+  const top=[s*.113,.464],bottom=[-s*.133,.104]
+  rearQuads.push([[top[0]-.019,top[1]],[bottom[0]-.019,bottom[1]],[bottom[0]+.019,bottom[1]],[top[0]+.019,top[1]]])
+ }
+ for(let f=0;f<i.length;f+=3){
+  const sourceFace=[i[f],i[f+1],i[f+2]],rear=sourceFace.reduce((v,k)=>v+p[k*3+2],0)<0
+  const face=rear?[sourceFace[0],sourceFace[2],sourceFace[1]]:sourceFace
+  // First 42 vertices are original cloth rings; all other parts untouched.
+  if(face.some(v=>v>=42)){idx.push(...sourceFace);continue}
+  const tp=face.map(v=>[p[3*v],p[3*v+1],p[3*v+2]]),xy=tp.map(v=>v.slice(0,2)),u=sub(xy[1],xy[0]),v=sub(xy[2],xy[0]),den=cross(u,v)
+  if(den<=1e-10||!rear&&tp.reduce((sum,z)=>sum+z[2],0)<=0){idx.push(...sourceFace);continue}
+  let groups=[[xy,false]]
+  for(const quad of rear?rearQuads:quads)groups=groups.flatMap(([poly,marked])=>marked?[[poly,true]]:partition(poly,quad))
+  if(!groups.some(([,marked])=>marked)){idx.push(...sourceFace);continue}
+  // Each convex piece lies on the original triangle's plane. No offset.
+  for(const [poly,marked] of groups){
+   const corners=[]
+   for(const point of poly){
+    const delta=sub(point,xy[0]),b1=cross(delta,v)/den,b2=cross(u,delta)/den,weights=[1-b1-b2,b1,b2],normal=[0,0,0],xyz=[0,0,0],tint=[0,0,0],displayDelta=[0,0,0]
+    for(let a=0;a<3;a++)for(let d=0;d<3;d++){
+     xyz[d]+=weights[a]*tp[a][d]
+     normal[d]+=weights[a]*n[3*face[a]+d]
+     tint[d]+=weights[a]*c[3*face[a]+d]
+     displayDelta[d]+=weights[a]*neckDelta[3*face[a]+d]
+    }
+    const len=Math.hypot(...normal)
+    corners.push(vertex(xyz,normal.map(x=>x/len),marked?(rear?rearTint:hempCollar):tint,marked?[0,0,0]:displayDelta))
+   }
+   for(let j=1;j<poly.length-1;j++)if(cross(sub(poly[j],poly[0]),sub(poly[j+1],poly[0]))*.5>1e-12)idx.push(corners[0],corners[rear?j+1:j],corners[rear?j:j+1])
+  }
+ }
+ // Split both sides of every generated boundary. A mathematically collinear
+ // T-junction can still leave a one-pixel hole after subpixel raster snapping.
+ const W=Array.from(p).concat(pos).map(Math.fround),N=Array.from(n).concat(norm).map(Math.fround),C=Array.from(c).concat(color).map(Math.fround)
+ const joints=new Map()
+ for(let v=base;v<W.length/3;v++){const xyz=W.slice(3*v,3*v+3);joints.set(xyz.join('/'),xyz)}
+ // Test only points that can lie on this edge. The same edge of a
+ // shared triangle occurs many times during subdivision.
+ const candidates=Array.from(joints.values())
+ const repaired=[]
+ function conform(a,b,c){
+  const tri=[a,b,c]
+  for(let edge=0;edge<3;edge++){
+   const x=tri[edge],y=tri[(edge+1)%3],z=tri[(edge+2)%3],i=3*x,j=3*y
+   const u=W[j]-W[i],v=W[j+1]-W[i+1],w=W[j+2]-W[i+2],len=u*u+v*v+w*w
+   if(len<1e-14)continue
+   const lo=min(W[i+1],W[j+1])-1e-7,hi=max(W[i+1],W[j+1])+1e-7
+   for(const xyz of candidates){
+    if(xyz[1]<lo||xyz[1]>hi)continue
+    const dx=xyz[0]-W[i],dy=xyz[1]-W[i+1],dz=xyz[2]-W[i+2],t=(dx*u+dy*v+dz*w)/len
+    if(t<=1e-5||t>=1-1e-5||(dx-t*u)**2+(dy-t*v)**2+(dz-t*w)**2>1e-14)continue
+    const at=(buf)=>[0,1,2].map(k=>buf[i+k]+t*(buf[j+k]-buf[i+k]))
+    const nn=at(N),length=Math.hypot(...nn),cc=at(C),normal=nn.map(y=>y/length)
+    const id=vertex(xyz,normal,cc,at(neckDelta))
+    if(3*id>=W.length){W.push(...xyz);N.push(...normal.map(Math.fround));C.push(...cc.map(Math.fround))}
+    conform(x,id,z);conform(id,y,z);return
+   }
+  }
+  repaired.push(a,b,c)
+ }
+ for(let off=0;off<idx.length;off+=3)conform(idx[off],idx[off+1],idx[off+2])
+ geo.setAttribute('position',new T.Float32BufferAttribute([...p,...pos],3))
+ geo.setAttribute('normal',new T.Float32BufferAttribute([...n,...norm],3))
+ const displayColors=[...c,...color]
+ for(let k=0;k<displayColors.length;k++)if(neckDelta[k])displayColors[k]+=neckDelta[k]
+ geo.setAttribute('color',new T.Float32BufferAttribute(displayColors,3))
+ geo.setIndex(repaired)
+ return geo
+}
+// Only discard vertices with no index reference in the individual
+// waist-knot body. Keep each referenced attribute and triangle order,
+// and leave the pre-compaction culling bounds untouched.
+function compactUnusedClothVertices(geo){
+ if(!geo.index||Object.keys(geo.morphAttributes).length||Object.values(geo.attributes).some(a=>a.isInterleavedBufferAttribute))return geo
+ const count=geo.attributes.position.count,used=new Uint8Array(count),remap=new Uint32Array(count)
+ for(const i of geo.index.array)used[i]=1
+ let n=0
+ for(let i=0;i<count;i++)if(used[i])remap[i]=n++
+ if(n===count)return geo
+ const replace=(old,array)=>{
+  const a=new old.constructor(array,old.itemSize,old.normalized)
+  a.name=old.name;a.setUsage(old.usage);a.gpuType=old.gpuType
+  return a
+ }
+ for(const [name,old] of Object.entries(geo.attributes)){
+  const k=old.itemSize,array=new old.array.constructor(n*k)
+  for(let i=0;i<count;i++)if(used[i])array.set(old.array.subarray(i*k,(i+1)*k),remap[i]*k)
+  geo.setAttribute(name,replace(old,array))
+ }
+ const old=geo.index,index=new old.array.constructor(old.array.length)
+ for(let i=0;i<index.length;i++)index[i]=remap[old.array[i]]
+ geo.setIndex(replace(old,index))
+ return geo
+}
+function distantFarmerWaistKnot(geo){
+ const knot=new Surface()
+ // Transfer the three existing D1 belt wraps and their loose end, at
+ // their authored heights. Remove only the old low belt's two-ring faces.
+ knot.loft(0x9d7649,7,[[.063,.185,.148],[.146,.185,.148]])
+ for(let j=0;j<3;j++){
+  const y=.068+j*.024
+  knot.loft(j===1?0x765634:hemp,7,[[y,.183,.146],[y+.008,.19,.152],[y+.022,.181,.148]],-PI,PI,
+   ([x,h,z],a)=>[x,h+.012*sin(a+.56*j)+.005*sin(6*a+j),z,1+.19*cos(16*a+j)])
+ }
+ knot.line(hemp,.016,[[.04,.11,.149],[.071,.114,.161],[.081,.07,.158],[.109,-.106,.175,.55]],5)
+ // The same body-space cloth patina as the original low model.
+ for(let i=0;i<knot.p.length;i+=3){
+  const x=knot.p[i],y=knot.p[i+1],z=knot.p[i+2]
+  const grain=sin(193*x+89*z+203*y)*cos(279*y-613*x+341*z),stain=cos(x*35+z*32+y*18)*sin(y*71+z*21)
+  const shade=.92+.17*grain+.16*stain
+  for(let j=0;j<3;j++)knot.c[i+j]*=shade
+ }
+ const g=knot.bake(),count=geo.attributes.position.count,idx=[]
+ for(let j=0;j<geo.index.count;j+=3){
+  const tri=Array.from(geo.index.array.subarray(j,j+3))
+  if(tri.every(i=>i>=42&&i<56))continue
+  idx.push(...tri)
+ }
+ idx.push(...Array.from(g.index.array,i=>i+count))
+ for(const attr of ['position','color','normal'])geo.setAttribute(attr,new T.Float32BufferAttribute([...geo.attributes[attr].array,...g.attributes[attr].array],3))
+ geo.setIndex(idx);geo.computeBoundingBox();geo.computeBoundingSphere();g.dispose();return compactUnusedClothVertices(geo)
+}
 const bodyProfile=(lo,hi,w,d,x=0,z=0)=>[[lo,.001,.001,z,x,.62],[lo+.006,w,d,z,x,.75],[hi-.004,w,d,z,x],[hi,.001,.001,z,x]]
-function wardrobe({team,chief,peasant,detail}){
+const SODE_SECTIONS={
+ '-1':[
+  [[0.022205,-0.347745,0.051631],[0.049162,-0.333643,-0.042381],[-0.0,-0.329954,-0.066976],[-0.05915,-0.33481,-0.034603],[-0.05664,-0.343469,0.023124]],
+  [[0.041051,-0.255465,0.089764],[0.038602,-0.228982,-0.086786],[-0.08459,-0.226289,-0.104737],[-0.132653,-0.243983,0.01322],[-0.055207,-0.2612,0.127997]],
+  [[0.072602,-0.109313,0.022086],[0.059065,-0.096557,-0.062952],[-0.051,-0.08477,-0.141536],[-0.145007,-0.105965,-0.000235],[-0.050448,-0.126842,0.138945]],
+  [[0.032224,-0.110188,0.094587],[0.05911,-0.086596,-0.06269],[-0.053039,-0.074787,-0.141423],[-0.145868,-0.095823,-0.001179],[-0.057948,-0.116486,0.136575]],
+  [[0.04313,0.048067,0.099554],[0.066062,0.067666,-0.031106],[-0.027369,0.082975,-0.133169],[-0.105323,0.073903,-0.072689],[-0.086051,0.047528,0.103146]],
+ ],
+ '1':[
+  [[0.022205,-0.347745,0.051631],[0.068714,-0.34,0.0],[-0.0,-0.329954,-0.066976],[-0.052205,-0.333226,-0.045159],[-0.050934,-0.34191,0.012736]],
+  [[0.055609,-0.261175,0.127832],[0.132653,-0.243983,0.01322],[0.08459,-0.226289,-0.104737],[-0.038602,-0.228982,-0.086786],[-0.041051,-0.255465,0.089764]],
+  [[0.058271,-0.126369,0.135796],[0.145001,-0.106034,0.000229],[0.051,-0.08477,-0.141536],[-0.062758,-0.096084,-0.066108],[-0.033226,-0.120705,0.098036]],
+  [[0.058003,-0.11648,0.136536],[0.145839,-0.096172,0.001146],[0.053039,-0.074787,-0.141423],[-0.062759,-0.08613,-0.065802],[-0.033836,-0.110734,0.098223]],
+  [[0.086051,0.047528,0.103146],[0.105323,0.073903,-0.072689],[0.027369,0.082975,-0.133169],[-0.066062,0.067666,-0.031106],[-0.04313,0.048067,0.099554]],
+ ],
+}
+function wardrobe({team,chief,peasant,detail,dressed}){
+ const armour=dressed&&!peasant,bindings=dressed&&peasant
+ const simpleFarmerStraps=detail===0&&!dressed&&peasant&&!chief
  const rich=detail>1,med=detail>0,command=chief&&rich&&!peasant,n=command?14:[7,10,18][detail]
  const laq=chief?0x24262c:team?0x20374b:0x93291c,
        rim=chief?gold:team?0xb6a582:0xbf884d,
@@ -184,15 +427,18 @@ function wardrobe({team,chief,peasant,detail}){
        trousers=chief?0x252535:peasant?0x494739:team?0x292f3a:0x342729
  let library={}
  const piece=(name,fn)=>{
+  if(armour&&name==='fore1'){library[name]=library['fore-1'];return}
   const o=new Surface(),m=med?new Surface():o
   const textile=name==='body'||name.startsWith('upper')||name==='skirt'||name==='thigh'||name.startsWith('apron')
   fn(o,m)
   // Bake patina, tarnish, dust, and broad ambient occlusion once in model
   // coordinates. Only the very fine grain is sampled from a shared map.
   for(const g of m===o?[o]:[o,m]){
-   const metal=g===m&&med,dust=name==='foot'||name==='shin',face=name==='head'&&!metal,hem=name.startsWith('apron')
+   const metal=g===m&&med,dust=name==='foot'||name==='shin',hem=name.startsWith('apron')
    for(let i=0;i<g.p.length;i+=3){
     const x=g.p[i],y=g.p[i+1],z=g.p[i+2]
+    const straw=g===o&&o.strawStart!==undefined&&i/3>=o.strawStart&&i/3<o.strawEnd
+    const face=name==='head'&&!metal&&!straw
     const grain=sin(193*x+89*z+203*y)*cos(279*y-613*x+341*z)
     const stain=cos(x*35+z*32+y*18)*sin(y*71+z*21)
     let brightness=(metal?.96:.92)+(face?.061:.17)*grain+(face?.078:.16)*stain
@@ -228,6 +474,7 @@ function wardrobe({team,chief,peasant,detail}){
    const geometry=o.bake()
    const polish=new Uint8Array(o.p.length/3)
    if(textile)polish.fill(11,0,matte)
+   if(o.strawStart!==undefined)polish.fill(11,o.strawStart,o.strawEnd)
    for(let i=matte;i<polish.length;i++){
     // Warm inlaid metal reflects more strongly than black lacquer.
     const mask=command&&name==='head'&&o.p[3*i+1]<.105&&o.p[3*i+2]>.06
@@ -237,7 +484,15 @@ function wardrobe({team,chief,peasant,detail}){
    library[name]=geometry
    return
   }
-  library[name]=o.bake()
+  const geometry=o.bake()
+  // Use skin on the neck rings of the simplified crowd as well.
+  if(simpleFarmerStraps&&name==='body'){
+   const c=geometry.attributes.color.array,delta=farmerNeckDelta(c,team)
+   for(let k=4*7*3;k<6*7*3;k++)c[k]+=delta[k]
+  }
+  if(o.preparedNormals)geometry.setAttribute('normal',new T.Float32BufferAttribute(o.preparedNormals,3))
+  library[name]=bindings&&name==='body'?
+   distantFarmerWaistKnot(distantPeasantCollar(geometry,team)):geometry
  }
  const folds=(p,a,j,k)=>{
   const crease=sin(a*5-.63*j+.25*sin(a*3))
@@ -249,18 +504,98 @@ function wardrobe({team,chief,peasant,detail}){
  // remain active, but stacked plates are represented by darkened lower edges.
  if(!med){
   piece('body',o=>{
-   o.loft(peasant?cloth:laq,7,[[-.032,.166,.132,0,0,.31],[.105,.18,.145,0,0,.65],[.35,.215,.166,0,0,1.08],[.465,.218,.12],[.525,.073,.073,0,0,.48],[.605,.067,.066,0,0,.56]])
+   if(armour){
+    // D1's four lamellae have a .293m span and curved lower lips.
+    // Reuse the low hull's silhouette; cut the broad rows into that hull.
+    const sections=[[-.032,.166,.132,.31],[.105,.18,.145,.65],[.35,.215,.166,1.08],[.465,.218,.12,1],[.525,.073,.073,.48],[.605,.067,.066,.56]]
+    const gap=.293/4,rows=[]
+    rows.push({y:-.032,col:laq,b:.31},{y:.083,col:laq,b:.65})
+    for(let j=0;j<4;j++){
+     const y=.115+gap*j-.023,bodyCol=j%2?laq:team?0x26272a:0x752821
+     // An inset seam; one original-hull-shaped upper ring and a bright
+     // lower lip give each broad lacquered plate its own dark edge.
+     rows.push({y,col:team?0x252a30:0x50251b,b:.62,curve:true,inset:.0045})
+     rows.push({y:y+.012,col:bodyCol,b:1.22,curve:true})
+    }
+    rows.push({y:.404,col:laq,b:.91,curve:true},{y:.465,col:laq,b:1},{y:.525,col:laq,b:.48},{y:.605,col:laq,b:.56})
+    const start=o.p.length/3
+    for(let j=0;j<rows.length;j++)for(let k=0;k<7;k++){
+     const a=-PI+tau*k/7,angle=cos(a)
+     const y=rows[j].y+(rows[j].curve?.023*(1-angle*angle):0)
+     const upper=sections.findIndex(v=>v[0]>=y),from=sections[max(0,upper-1)],to=sections[upper],u=from===to?0:(y-from[0])/(to[0]-from[0])
+     const inset=(rows[j].inset??0)*max(0,(angle*angle-.30)/.70),w=mix(from[1],to[1],u)-inset,d=mix(from[2],to[2],u)-inset
+     o.vertex(w*sin(a),y,d*cos(a),rows[j].col,rows[j].b)
+     if(j){const h=start+7*j+k,l=start+7*j+(k+1)%7;o.i.push(h-7,l-7,h,l-7,l,h)}
+    }
+   }else{
+    o.loft(peasant?cloth:laq,7,[[-.032,.166,.132,0,0,.31],[.105,.18,.145,0,0,.65],[.35,.215,.166,0,0,1.08],[.465,.218,.12],[.525,.073,.073,0,0,.48],[.605,.067,.066,0,0,.56]])
+   }
    o.loft(peasant?hemp:rim,7,[[.065,.184,.15,0,0,.48],[.103,.19,.153]])
-   if(!peasant)o.loft(iron,7,[[.334,.228,.171,0,0,.32],[.358,.227,.17,0,0,1.2]])
-   for(let s of sides)o.line(peasant?hide:braid,.019,[[s*.126,.49,-.084],[s*.147,.509,.054],[s*.105,.32,.157]],3)
+   if(!armour&&!peasant)o.loft(iron,7,[[.334,.228,.171,0,0,.32],[.358,.227,.17,0,0,1.2]])
+   if(simpleFarmerStraps){
+    for(let s of sides)o.line(hemp,.024,[[s*.10,.51,-.065],[s*.085,.49,.123],[-s*.065,.32,.159+(s===1?.003:0)]],3)
+    // The original D1 waist wrap's loose end, in its authored three
+    // section locations. Flat taper for a distant cloth strip.
+    const tail=[[.071,.114,.161,.014],[.081,.07,.158,.014],[.109,-.106,.175,.009]]
+    const base=o.p.length/3
+    for(let j=0;j<tail.length;j++){
+     const [x,y,z,w]=tail[j]
+     o.vertex(x-w,y,z,hemp,.77);o.vertex(x+w,y,z,hemp,1.0)
+     if(j){const a=base+j*2,b=a+1;o.i.push(a-2,a,a-1,a-1,a,b)}
+    }
+   }else for(let s of sides)o.line(peasant?hide:braid,.019,[[s*.126,.49,-.084],[s*.147,.509,.054],[s*.105,.32,.157]],3)
   })
   piece('head',o=>{
    o.loft(skin,6,[[.001,.033,.049,.04,0,.46],[.075,.091,.106,.008],[.126,.092,.105,0,0,.5],[.188,.084,.101,0,0,.25]])
+   const domeStart=o.p.length/3
    o.loft(peasant?hemp:iron,8,peasant?[[.134,.174,.215,0,0,.5],[.145,.2,.227],[.269,.017,.022]]:[[.137,.139,.188,0,0,.4],[.152,.144,.182],[.18,.13,.146],[.259,.095,.101],[.297,.017,.017]])
-   o.loft(peasant?hair:laq,6,[[.005,peasant?.083:.16,peasant?.095:.166,-.01,0,.35],[.025,peasant?.086:.16,peasant?.1:.172,-.01],[.169,peasant?.099:.134,peasant?.107:.14,-.012,0,.48]],.91,tau-.91)
+   if(!peasant&&!chief&&!armour){
+    // Original D1 lacquered brow visor. Represent its forward edge in
+    // the existing two bottom dome rings; keep the side/rear dome intact.
+    const visor=new T.Color(laq)
+    for(let row=0;row<2;row++)for(let k of [3,4,5]){
+     const i=(domeStart+row*8+k)*3,a=-PI+tau*k/8
+     o.p[i+2]=(row===0?.205:.208)*cos(a)+.006
+     const b=row===0?.65:.96
+     o.c[i]=visor.r*b;o.c[i+1]=visor.g*b;o.c[i+2]=visor.b*b
+    }
+   }
+   if(armour){
+    // D1's ornamental three neck-guard rows, sampled along the low
+    // silhouette; keep the original head, face and dome.
+    const rows=[[.005,laq,.45],[.014,rim,.95],[.025,laq,.85],
+     [.055,iron,.55],[.064,braid,1.05],[.074,laq,.85],
+     [.11,iron,.55],[.119,braid,1.05],[.129,iron,.85],
+     [.169,iron,.66]]
+    const base=o.p.length/3
+    for(let j=0;j<rows.length;j++)for(let k=0;k<=6;k++){
+     // Retain all three exact D0 section rings and interpolate between
+     // them; the ornament changes the colour, not the supporting contour.
+     const [y,col,b]=rows[j],a=mix(.91,tau-.91,k/6),u=max(0,(y-.025)/.144),v=min(1,(y-.005)/.02)
+     o.vertex(mix(.16,.134,u)*sin(a),y,mix(-.01,-.012,u)+mix(mix(.166,.172,v),.14,u)*cos(a),col,b)
+     if(j&&k<6){const h=base+j*7+k,l=h+1;o.i.push(h-7,l-7,h,l-7,l,h)}
+    }
+   }else o.loft(peasant?hair:laq,6,[[.005,peasant?.083:.16,peasant?.095:.166,-.01,0,.35],[.025,peasant?.086:.16,peasant?.1:.172,-.01],[.169,peasant?.099:.134,peasant?.107:.14,-.012,0,.48]],.91,tau-.91)
    for(let s of sides){
     o.line(hair,.006,[[.011*s,.114,.109],[.061*s,.12,.092]],3)
-    if(!peasant)o.line(rim,.022,[[0,.157,.186],[s*.087,.195,.148],[s*.139,.297,.091,.05]],3)
+    if(armour){
+     // Exact decorative crest polygon of the existing ordinary D1 helmet.
+     const pts=team?[[0,.167,.174],[.082*s,.194,.16],[.214*s,.298,.067],[.136*s,.211,.138],[.043*s,.165,.182]]:
+       [[0,.167,.174],[.068*s,.206,.16],[.156*s,.346,.077],[.138*s,.234,.142],[.043*s,.165,.182]]
+     if(s===1)pts.reverse()
+     crestRidge(o,pts,s)
+    }else if(!peasant){
+     if(chief)o.line(rim,.022,[[0,.157,.186],[s*.087,.195,.148],[s*.139,.297,.091,.05]],3)
+     else{
+      // The simple group crest keeps twelve triangles on each side of
+      // the original line, using four boundary points of the existing D1.
+      const pts=team?[[.082*s,.194,.16],[.214*s,.298,.067],[.136*s,.211,.138],[0,.167,.174]]:
+       [[.068*s,.206,.16],[.156*s,.346,.077],[.138*s,.234,.142],[0,.167,.174]]
+      // Fan starts at the inner corner; keep it fixed when reversing the loop.
+      if(s===1)pts.splice(1,3,...pts.slice(1).reverse())
+      o.plate(gold,pts,.009)
+     }
+    }
    }
   })
   piece('skirt',o=>o.loft(trousers,6,[[-.197,.243,.195,0,0,.52],[.071,.169,.138]]))
@@ -268,18 +603,171 @@ function wardrobe({team,chief,peasant,detail}){
    if(!peasant)piece('apron'+s,o=>{
     for(let a of [-1,1]){
      let m=s*1.57+a*.77
-     o.loft(laq,3,[[-.201,.294,.235,0,-s*.116,.48],[-.189,.295,.238,0,-s*.116],[.061,.201,.147,0,-s*.116,.53]],m-.723,m+.723)
+     if(armour){
+      // Read the three decorative rows of the existing D1 waist panels
+      // on the unchanged low silhouette and its original broad panels.
+      const shade=team?0x24272b:0x782119
+      const rows=[[-.201,rim,.87],[-.189,shade,.74],
+       [-.131,shade,.82],[-.119,iron,.85],[-.099,laq,.94],
+       [-.045,laq,.82],[-.033,iron,.85],[-.013,shade,.9],[.061,laq,.53]]
+      const base=o.p.length/3
+      for(let j=0;j<rows.length;j++)for(let k=0;k<=3;k++){
+       const [y,col,b]=rows[j],q=max(0,(y+.189)/.25),v=min(1,(y+.201)/.012),t=mix(m-.723,m+.723,k/3)
+       const w=mix(mix(.294,.295,v),.201,q),d=mix(mix(.235,.238,v),.147,q)
+       o.vertex(-s*.116+w*sin(t),y,d*cos(t),col,b)
+       if(j&&k<3){const h=base+j*4+k,l=h+1;o.i.push(h-4,l-4,h,l-4,l,h)}
+      }
+     }else o.loft(laq,3,[[-.201,.294,.235,0,-s*.116,.48],[-.189,.295,.238,0,-s*.116],[.061,.201,.147,0,-s*.116,.53]],m-.723,m+.723)
     }
    })
    piece('upper'+s,o=>{
-    o.loft(peasant?cloth:laq,5,[[-.32,.06,.061,0,0,.43],[-.229,.099,.107],[-.051,.124,.123,0,s*.012],[.053,.096,.088],[.074,.006,.006]])
-    if(!peasant)o.loft(rim,3,[[-.24,.1,.116],[-.216,.112,.12]],s*1.57-1.3,s*1.57+1.3)
+    if(armour){
+     // Five actual oblique cross-sections of the public medium shoulder. Each
+     // ring is the maximum-area five-vertex polygon through its convex hull.
+     // Store source positions, not an independently guessed sleeve outline.
+     const rows=SODE_SECTIONS[s]
+     let last=0
+     for(let row=0;row<4;row++){
+      const start=o.p.length/3
+      for(let t=0;t<2;t++)for(let k=0;k<5;k++){
+       const [x,y,z]=rows[row+t][k],outer=x*s>-.015
+       const col=!outer||row===0?(team?0x2e343e:0x403933):row===2?rim:laq
+       o.vertex(x,y,z,col,row===2?(t?.95:.62):t?.91:.74)
+      }
+      for(let k=0;k<5;k++){
+       const m=(k+1)%5,A=start+k,B=start+m,C=start+5+k,D=start+5+m
+       o.i.push(A,B,C,B,D,C)
+      }
+      last=start+5
+     }
+     for(let k=1;k<4;k++)o.i.push(last,last+k,last+k+1)
+     // D1's outer plates were sampled without the original low-LOD
+     // under-sleeve. Keep the original inward cloth support:
+     // a guard can flare out, but its lining must still meet the torso.
+     const under=new Surface()
+     under.loft(team?0x2e343e:0x403933,5,[[-.32,.06,.061,0,0,.43],[-.229,.099,.107],[-.051,.124,.123,0,s*.012],[.053,.096,.088],[.074,.006,.006]])
+     const remap=new Map()
+     for(let f=0;f<under.i.length;f+=3){
+      const face=under.i.slice(f,f+3),inward=face.reduce((sum,j)=>sum+s*under.p[3*j],0)
+      if(inward>0&&!face.some(j=>s*under.p[3*j]<-.01))continue
+      for(let j of face){
+       if(!remap.has(j)){
+        remap.set(j,o.p.length/3);o.p.push(...under.p.slice(3*j,3*j+3));o.c.push(...under.c.slice(3*j,3*j+3))
+       }
+       o.i.push(remap.get(j))
+      }
+     }
+    }else{
+     o.loft(peasant?cloth:laq,5,[[-.32,.06,.061,0,0,.43],[-.229,.099,.107],[-.051,.124,.123,0,s*.012],[.053,.096,.088],[.074,.006,.006]])
+     if(!peasant&&!chief){
+      // Distinguish the existing B's dark inner padded sleeve from the
+      // outer lacquer. Use the same source pigment family as the already
+      // authored individual A shoulder, without a new material or face.
+      const lining=new T.Color(team?0x2e343e:0x403933)
+      for(let row=0;row<5;row++)for(let k=0;k<5;k++){
+       const i=(row*5+k)*3
+       if(row===0||o.p[i]*s<=-.015){
+        const b=row===0?.43:row===4?.60:1
+        o.c[i]=lining.r*b;o.c[i+1]=lining.g*b;o.c[i+2]=lining.b*b
+       }
+      }
+      // The existing B shoulder is a sequence of flat outer plate faces.
+      // Facet only the outer D0 sleeve wall while retaining the original
+      // maximum side width, rim, inward cloth contact and end sections.
+      for(let row of [1,2,3]){
+       let outer=[]
+       for(let k=0;k<5;k++){const i=(row*5+k)*3;if(o.p[i]*s>.025)outer.push(i)}
+       const edge=Math.max(...outer.map(i=>o.p[i]*s))
+       for(let i of outer)o.p[i]=edge*s
+      }
+     }
+     if(bindings){
+      // The existing D1 folded-back hemp cuff, sampled at low detail.
+      // Its original sleeve support and the joint overlap stay in place.
+      o.loft(hemp,5,[[-.312,.086,.093],[-.284,.095,.098],[-.272,.098,.099,0,0,.73],[-.249,.097,.094]],-PI,PI,folds)
+      o.line(0x855d3d,.007,[[.091*s,-.24,.018],[.098*s,-.268,.012],[.101*s,-.258,.053],[.086*s,-.232,.075,.35]],3)
+     }else if(!peasant)o.loft(rim,3,[[-.24,.1,.116],[-.216,.112,.12]],s*1.57-1.3,s*1.57+1.3)
+   }
    })
-   piece('fore'+s,o=>o.loft(peasant?skin:iron,5,[[-.294,.039,.038,0,0,.73],[-.091,.069,.072],[.012,.055,.056,0,0,.6]]))
+   piece('fore'+s,o=>{
+    const profile=[[-.294,.039,.038,.73],[-.091,.069,.072,1],[.012,.055,.056,.6]]
+    if(!armour){o.loft(peasant?skin:iron,5,profile.map(([y,w,d,b])=>[y,w,d,0,0,b]));return}
+    // D1 has two cloth bindings around the iron forearm at -.23 and -.125.
+    // Widen each to 26mm for the low LOD, on the existing sleeve shape.
+    const levels=[-.294,-.236,-.210,-.131,-.105,-.091,.012]
+    const rows=levels.map(y=>{
+     const i=y<=-.091?0:1,[ay,aw,ad,ab]=profile[i],[by,bw,bd,bb]=profile[i+1],u=(y-ay)/(by-ay)
+     return [y,mix(aw,bw,u),mix(ad,bd,u),0,0,mix(ab,bb,u)]
+    })
+    // Compute one continuous hull normal field, then give adjacent strips
+    // distinct pigments at shared positions. Shared edges never separate.
+    const hull=new Surface();hull.loft(iron,5,rows)
+    const temp=hull.bake(),pos=temp.attributes.position.array,norm=temp.attributes.normal.array
+    const normals=new Map()
+    for(let j=0;j<pos.length;j+=3)normals.set(Array.from(pos.slice(j,j+3)).join('/'),Array.from(norm.slice(j,j+3)))
+    temp.dispose()
+    const sections=[[iron,0,1],[team?0xb79563:0xbc7445,1,2],[iron,2,3],[braid,3,4],[iron,4,6]]
+    for(const [color,lo,hi] of sections)o.loft(color,5,rows.slice(lo,hi+1))
+    o.preparedNormals=[]
+    for(let j=0;j<o.p.length;j+=3)o.preparedNormals.push(...normals.get(o.p.slice(j,j+3).map(Math.fround).join('/')))
+   })
    piece('palm'+s,o=>o.oval(peasant?skin:hide,0,0,0,.056,.062,.053,4,2))
   }
-  piece('thigh',o=>o.loft(trousers,5,[[-.409,.069,.069,0,0,.41],[-.31,.114,.119],[-.216,.122,.112],[.02,.098,.106,0,0,.51]]))
-  piece('shin',o=>o.loft(peasant?0x9d8462:iron,5,[[-.433,.044,.054,0,0,.58],[-.13,.074,.081,-.008],[.025,.08,.078,0,0,.67]]))
+  piece('thigh',o=>{
+   o.loft(trousers,5,[[-.409,.069,.069,0,0,.41],[-.31,.114,.119],[-.216,.122,.112],[.02,.098,.106,0,0,.51]])
+   if(armour){
+    // Two decorative frontal rows and the lower cloth edge from D1,
+    // sampled with the low polygon count while preserving the original
+    // cloth support, hip and knee overlap.
+    for(let j=0;j<2;j++)o.loft(laq,4,[[-.31+j*.063,.119,.146],[-.255+j*.063,.12,.136]],-1.25,1.25)
+    o.loft(iron,5,[[-.407,.083,.091,.012],[-.38,.102,.11,.012],[-.365,.107,.11,.009]])
+   }
+  })
+  piece('shin',o=>{
+   const profile=[[-.433,.044,.054,0,.58],[-.13,.074,.081,-.008,1],[.025,.08,.078,0,.67]]
+   if(armour){
+    // Keep the existing low shin silhouette behind the decorative D1
+    // front plate and its two cloth bindings. The upper edge is limited
+    // to the original low shin's top height.
+    o.loft(iron,5,profile.map(([y,w,d,z,b])=>[y,w,d,z,0,b]))
+    o.loft(laq,5,[[-.359,.061,.071],[-.11,.082,.086],[.018,.088,.09],[.025,.064,.059]],-1.67,1.67)
+    o.line(rim,.005,[[0,-.36,.071],[0,-.107,.087],[0,.02,.094]],3)
+    for(let i=0;i<2;i++){
+     const y=-.359+i*.248,r=.068+.024*i
+     o.loft(braid,5,[[y,r,r],[y+.018,r,r]])
+    }
+    return
+   }
+   if(!bindings){
+    o.loft(peasant?0x9d8462:iron,5,profile.map(([y,w,d,z,b])=>[y,w,d,z,0,b]))
+    // Simple musha: use the existing front lacquer tone of D1 only on
+    // the two front-facing profile vertices, without adding any geometry.
+    if(!peasant&&!chief){
+     const front=new T.Color(laq)
+     for(let row=0;row<profile.length;row++)for(const k of [2,3]){
+      const i=(row*5+k)*3,shade=profile[row][4]
+      o.c[i]=front.r*shade;o.c[i+1]=front.g*shade;o.c[i+2]=front.b*shade
+     }
+    }
+    return
+   }
+   // D1's four hemp leg bindings at its authored heights. Keep the low
+   // silhouette and integrate broad shaded wraps into one cloth surface.
+   const rows=[{y:-.433,c:0x9d8462,b:.58}]
+   for(let j=0;j<4;j++){
+    const y=-.359+j*.248/3
+    rows.push({y:y-.004,c:0x775f43,b:.82},{y:y+.017,c:hemp,b:1.03,r:.004})
+   }
+   rows.push({y:.025,c:0x9d8462,b:.67})
+   const start=o.p.length/3
+   for(let j=0;j<rows.length;j++){
+    const row=rows[j],i=row.y<=-.13?0:1,[ay,aw,ad,az]=profile[i],[by,bw,bd,bz]=profile[i+1],u=(row.y-ay)/(by-ay),w=mix(aw,bw,u)+(row.r??0),d=mix(ad,bd,u)+(row.r??0),z=mix(az,bz,u)
+    for(let k=0;k<5;k++){
+     const a=-PI+tau*k/5;o.vertex(w*sin(a),row.y,z+d*cos(a),row.c,row.b)
+     if(j){const h=start+j*5+k,l=start+j*5+(k+1)%5;o.i.push(h-5,l-5,h,l-5,l,h)}
+    }
+   }
+  })
   piece('foot',o=>o.loft(0x34291f,5,[[-.071,.058,.134,.05,0,.42],[-.024,.069,.137,.052],[.057,.043,.064]]))
   piece('katana',o=>{
    o.line(hide,.021,[[0,-.215,0],[0,.06,0]],3)
@@ -648,6 +1136,7 @@ function wardrobe({team,chief,peasant,detail}){
    }
   }
   if(peasant){
+   if(detail===1&&!chief)o.strawStart=o.p.length/3
    o.loft(hemp,n,[[.139,.185,.211,0,0,.39],[.145,.208,.225],[.207,.127,.138,0,0,.73],[.27,.024,.03],[.275,.001,.001]],-PI,PI,
     ([x,y,z],a,j)=>[x,y+(j<2?.007*cos(3*a+.21):0),z,.93+.25*sin(a*11+j)+.14*cos(a*5)])
    o.loft(0x6d4b30,n,[[.139,.206,.221,0,0,.51],[.15,.211,.227]],-PI,PI,
@@ -669,6 +1158,7 @@ function wardrobe({team,chief,peasant,detail}){
     }
     o.line(n%2?0x9c773f:0x72502b,.0021,ring,3)
    }
+   if(o.strawStart!==undefined)o.strawEnd=o.p.length/3
    for(let s of sides)o.line(hide,.006,[[s*.118,.15,.041],[s*.092,.038,.05],[s*.022,-.002,.099]])
    return
   }
@@ -732,7 +1222,8 @@ function wardrobe({team,chief,peasant,detail}){
     team?[[0,.167,.174],[.082*s,.194,.16],[.214*s,.298,.067],[.136*s,.211,.138],[.043*s,.165,.182]]:
     [[0,.167,.174],[.068*s,.206,.16],[.156*s,.346,.077],[.138*s,.234,.142],[.043*s,.165,.182]]
    if(s===1)pts.reverse()
-   if(!rich)m.plate(gold,pts,.009)
+   if(!rich&&chief)m.plate(gold,pts,.009)
+   else if(!rich)crestRidge(m,pts,s)
    if(rich&&chief){
     // Sweep a gently fluted, gilt ridge through the centre of the crest.
     const inner=[[.021,.158,.196],[.093,.198,.168],[.192,.263,.127],[.271,.407,.038]]
@@ -1055,11 +1546,15 @@ function handFrame(out,axis){
  right.normalize()
  return out.setFromRotationMatrix(basis.makeBasis(right,axis,basisZ.crossVectors(right,axis)))
 }
-export function warrior({team=0,peasant=false,chief=false,detail=1}={}){
+// The batched ranks share 106 baked poses. Only allocate the extra
+// armour and cloth on individually articulated soldiers.
+export function warrior({team=0,peasant=false,chief=false,detail=1,crowd=false}={}){
  detail=Math.min(2,Math.max(0,detail|0))
- const key=[team,+peasant,+chief,detail].join('/')
- if(!libraries.has(key))libraries.set(key,wardrobe({team,peasant,chief,detail}))
- const lib=libraries.get(key),model=new T.Group()
+ const dressed=detail===0&&!chief&&!crowd
+ const key=[team,+peasant,+chief,detail,+dressed].join('/')
+ if(!libraries.has(key))libraries.set(key,wardrobe({team,peasant,chief,detail,dressed}))
+ const lib=libraries.get(key)
+ const model=new T.Group()
  model.name=chief?'大将':peasant?'農民兵':'鎧武者'
  function part(name,parent=model){
   let g=new T.Group()
