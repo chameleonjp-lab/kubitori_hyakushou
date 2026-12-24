@@ -34,7 +34,7 @@ function battalion(scene){
  // at the cut to articulated joints. Keep both ends of the bow draw in one batch.
  const kinds=3,cycle=8,march=kinds*cycle,bow=march*2,wait=bow+2,perSide=wait+kinds
  for(let team=0;team<2;team++){
-  const soldier=warrior({team,detail:0}),archer=warrior({team,detail:0,peasant:true})
+  const soldier=warrior({team,crowd:true,detail:0}),archer=warrior({team,crowd:true,detail:0,peasant:true})
   for(let j=0;j<perSide;j++){
    const type=j>=wait?j-wait:Math.floor(j%march/cycle)
    const actor=type===2||(j>=bow&&j<wait)?archer:soldier
