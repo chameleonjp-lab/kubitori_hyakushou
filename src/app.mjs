@@ -229,7 +229,7 @@ function start(saved=null){
  if(!retry||!recording)recording=openingRecord()
  fall=null;entry=0;quiet(false)
  lastStall=null;runStats=runRecord();r=saved??runner();t=r.time
- lastMetre=lastCount=lastGauge=-1;previous=-1
+ lastMetre=lastCount=lastGauge=-1;previous=-1;preview.hidden=true
  $('#game').classList.remove('cleared','failed','falling','entering')
  $('#home').hidden=true;$('#overlay').hidden=true;field.hidden=$('#hud').hidden=false
  mode=retry?'run':'opening'
@@ -281,7 +281,10 @@ function update(){
  if(mode==='run'){
   const prior=r.cp
   step(r,battleEvent)
-  if(!r.hit&&!r.entered&&r.cp>prior)signal(r.cp===halfway&&camp.save(r))
+  if(!r.hit&&!r.entered&&r.cp>prior){
+   const saved=r.cp===halfway&&camp.save(r)
+   signal(saved)
+  }
   const near=threat()
   if(Math.floor((r.time-dt)*4)!==Math.floor(r.time*4)&&r.a!==1&&r.a!==0)fx('step')
   if(Math.floor((r.time-dt)*2)!==Math.floor(r.time*2))fx('field',{near})

@@ -51,3 +51,37 @@ for(const {locale} of languages){
  assert(!message(result).includes(note))
  assert(message({...result,resumed:true}).includes(note))
 }
+
+// Reject partial records and unrelated data, including numbers in other formats.
+for(const raw of ['0','-1','7499','1e4','10572.3','"10572"','NaN','[10572]','10x','{}','999999999999']){
+ store.set(checkpointKey,raw)
+ assert.equal(slot.resume(),null,raw)
+}
+store.clear()
+assert(!slot.save({...r,d:499.99}))
+assert(!slot.save({...r,d:600}))
+assert(!slot.save({...r,hit:{rear:true}}))
+assert(!slot.save({...r,next:29}))
+assert(!slot.save({...r,next:31}))
+assert(!slot.save({...r,time:NaN}))
+assert(!slot.available())
+for(const unavailable of [
+ ()=>{throw Error('private')},
+ ()=>({...storage(),setItem(){throw Error('full')}})
+]){
+ const local=checkpoint(unavailable)
+ assert.equal(local.save(r),false)
+ assert(local.available())
+ assert.equal(local.resume().time,ticks*dt)
+ local.clear()
+ assert(!local.available())
+}
+assert(slot.save(r))
+const other=checkpoint(storage)
+assert(other.available())
+const retry=other.resume()
+while(!retry.hit&&retry.d<520)step(retry)
+assert.equal(retry.hit.id,30)
+assert.equal(slot.resume().time,ticks*dt)
+other.clear()
+assert(!slot.available())

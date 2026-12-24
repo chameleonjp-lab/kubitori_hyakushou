@@ -92,6 +92,9 @@ nav #continue,.failed #options .continue{
  font-size:clamp(15px,2.2dvh,21px);font-weight:bold
 }
 nav #continue{color:#ffe3a2;max-width:390px}
+@media(min-height:541px),(orientation:portrait){
+ nav #continue{margin-inline:max(8%,calc(50% - 195px))}
+}
 .failed #options .continue{
  color:#691707;border-block:1px solid #97653e;letter-spacing:.04em
 }
@@ -99,5 +102,9 @@ nav #continue{color:#ffe3a2;max-width:390px}
 .cleared .campNote{color:#f6d590;margin-top:.55em}
 @media(orientation:landscape) and (max-height:540px){
  #menu nav #continue,.failed #options .continue{flex-basis:50%;font-size:14px;min-height:40px}
- #menu:has(#continue:not([hidden])) .premise{display:none}
+ #menu:has(#continue:not([hidden])) .premise{line-height:1.2}
+ #menu nav #continue{padding-inline:4px;text-wrap:balance}
+}
+@media(orientation:landscape) and (max-height:350px){
+ #menu:has(#continue:not([hidden])) h1{width:49dvh}
 }

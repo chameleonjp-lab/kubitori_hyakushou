@@ -16,8 +16,10 @@ export function checkpoint(storage=()=>localStorage){
  function read(){
   if(memory!==undefined)return memory
   try{
-   const ticks=JSON.parse(storage().getItem(checkpointKey))
-   return valid(ticks)?ticks:null
+   const raw=storage().getItem(checkpointKey)
+   if(!raw||raw.length>8)return null
+   const ticks=Number(raw)
+   return valid(ticks)&&String(ticks)===raw?ticks:null
   }catch{return null}
  }
  function write(ticks){
@@ -36,7 +38,7 @@ export function checkpoint(storage=()=>localStorage){
   available:()=>read()!==null,
   save(r){
    const ticks=Math.round(r.time/dt)
-   if(r.cp!==halfway||r.d<halfway||r.hit||r.entered||r.resumed||r.next!==encounters||!valid(ticks))return false
+   if(r.cp!==halfway||!(r.d>=halfway&&r.d<halfway+8*dt)||r.hit||r.entered||r.resumed||r.next!==encounters||!valid(ticks))return false
    return write(ticks)
   },
   resume(){

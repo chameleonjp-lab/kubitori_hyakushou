@@ -150,3 +150,18 @@ assert.equal(elements.p.textContent,lang.failed)
 assert.equal(elements.post.onclick,null)
 assert(sheet.open)
 clearShare()
+
+const drawn=[]
+context.fillText=text=>drawn.push(text)
+const note='中陣（500 m）より再出陣'
+for(const won of [false,true]){
+ for(const resumed of [true,false]){
+  drawn.length=0
+  prepareShare({d:won?1000:512,next:won?66:30,time:won?177:91,resumed},won?'1,000 m':'512 m',won)
+  await shareResult()
+  assert.equal(drawn.includes(note),resumed)
+  assert.equal(new URL(elements.post.href).searchParams.get('text').includes(note),resumed)
+  assert.equal(elements.img.alt.includes(note),resumed)
+  clearShare()
+ }
+}
