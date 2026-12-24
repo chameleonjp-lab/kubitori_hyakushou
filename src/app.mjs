@@ -1,18 +1,21 @@
+import {checkpoint,checkpointKey,halfway} from './core/checkpoint.mjs'
+import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
-import {cues,description,openingLength,orderAt} from './render/opening.mjs'
-import {fx,quiet,unlock} from './audio/sound.mjs'
+import {description,openingLength,orderAt} from './render/opening.mjs'
+import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=se1'
 import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
-import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=title1'
+import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=camp1'
 import {brush,rankBrush,clearBrush} from './ui/brush.mjs'
 import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs'
 import {entryTime,entryView} from './core/entry.mjs'
 import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs'
 import {openingRecord,runRecord,stallNote} from './core/frames.mjs'
-import {theater} from './render/paint.mjs'
-const countStart=setupStarts(window)
+import {theater} from './render/paint.mjs?v=walk1'
+const countStart=setupStarts(window),camp=checkpoint()
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
+let playedMoves=0
 let recording,runStats,fall,stage,backdropReady=false,hints=true,lastStall=null
 let frameBegin=null,renderBegin,frameEnd
 let mode='home',paused=false,r,t=0,acc=0,last=0,queue=[],held=new Set(),w,h,low=false
@@ -58,7 +61,16 @@ function soundLabel(){
 function toggle(){sound=!sound;try{localStorage.setItem('sekigahara/sound',sound?'on':'off')}catch{}
  unlock(sound);soundLabel()
 }
+function refreshCamp(){
+ const available=camp.available()
+ for(const button of document.querySelectorAll('#continue,#options .continue')){
+  button.hidden=!available
+  button.disabled=!ready||!available
+  button.textContent=campText(lang.locale).resume
+ }
+}
 function heading(){
+ refreshCamp()
  $('#start').textContent=ready?lang.start:lang.loading
 }
 function help(){
@@ -103,6 +115,7 @@ function dialog(era,title,desc,options){
  for(let [label,fn] of options){
   let el=document.createElement('button');el.textContent=label
   if(!$('#options').children.length)el.className='brush'
+  if(fn===continueRun)el.className='continue'
   let armed=false;el.onpointerdown=()=>armed=true;el.onpointercancel=()=>armed=false;el.onclick=e=>{if(armed||e.detail===0)fn();armed=false};$('#options').append(el)
  }
 }
@@ -110,15 +123,17 @@ const milestone=$('#milestone'),passage=$('#passage')
 // Announce a first crossing only. The simulation's sector never decreases,
 // so neither a retreat nor a resume can replay the signal.
 let shoutUntil=-1
-function signal(){
+function signal(saved){
  const n=r.cp/sector
- if(!lang.shouts[n-1]||dangerRange(r)||markUntil>r.time)return
+ if(!lang.shouts[n-1])return
+ fx('signal',n)
+ if(dangerRange(r)||markUntil>r.time)return
  passage.dataset.stage=String(n)
- passage.innerHTML='<small>'+r.cp+' m</small><strong>'+lang.shouts[n-1]+'</strong>'
+ const caption=saved?' · '+campText(lang.locale).saved:''
+ passage.innerHTML='<small>'+r.cp+' m'+caption+'</small><strong>'+lang.shouts[n-1]+'</strong>'
  passage.hidden=false
  passage.style.opacity='1'
  shoutUntil=r.time+1.18
- fx('signal',n)
 }
 let markUntil=-1
 function dismissMark(){
@@ -157,11 +172,15 @@ function score(){
 function enterCamp(){
  if(!r.entered||r.d<edge||mode!=='run')return
  // Freeze the score at the threshold. Only the presentation clock moves.
+ camp.clear()
  mode='entry';entry=0;queue=[];held.clear();dismissMark()
  $('#game').classList.add('entering')
  $('#gate').innerHTML=japanese()?clearBrush():lang.gate;$('#gate').hidden=false
  document.fonts?.load('24px YujiEnding').catch(()=>{})
  quiet(false);fx('finish')
+}
+function campNote(){
+ return r.resumed?'<div class="campNote">'+campText(lang.locale).note+'</div>':''
 }
 function victory(){
  mode='done'
@@ -169,7 +188,7 @@ function victory(){
  $('#game').classList.add('cleared')
  dismissEnding()
  prepareShare(r,metres(r.d),true)
- dialog(lang.gate,lang.win,record(r,metres),[[lang.again,start],[lang.send,shareResult],[lang.story,reread],[lang.home,home]])
+ dialog(lang.gate,lang.win,record(r,metres)+campNote(),[[lang.again,start],[lang.send,shareResult],[lang.story,reread],[lang.home,home]])
  const dust=$('#goldDust')
  for(let j=0;j<32;j++){
   const leaf=document.createElement('i')
@@ -199,25 +218,32 @@ function turnLeaf(){
  if(entry<secondLeaf)openLeaf(secondLeaf)
  else victory()
 }
-function start(){
+function continueRun(){
+ const saved=camp.resume()
+ if(!saved)return refreshCamp()
+ start(saved)
+}
+function start(saved=null){
  if(!ready||!['home','failed','done'].includes(mode))return
  dismissEnding()
  recall()
- const retry=mode==='failed'
- if(!retry)recording=openingRecord()
+ const retry=mode==='failed'||saved!==null
+ if(!retry||!recording)recording=openingRecord()
  fall=null;entry=0;quiet(false)
- lastStall=null;runStats=runRecord();r=runner();t=0
+ lastStall=null;runStats=runRecord();playedMoves=0;r=saved??runner();t=r.time
+ lastMetre=lastCount=lastGauge=-1;previous=-1;preview.hidden=true
  $('#game').classList.remove('cleared','failed','falling','entering')
  $('#home').hidden=true;$('#overlay').hidden=true;field.hidden=$('#hud').hidden=false
  mode=retry?'run':'opening'
  countStart()
- reset();unlock(sound);fx('battle',retry?openingLength:0);paint()
+ reset();unlock(sound);fx('battle',retry?openingLength+r.time:0,r.next);paint()
 }
 function pausePanel(){
  dialog(lang.era,lang.pause,(mode==='opening'?description(t)+'<br>':'')+score(),[
  [lang.resume,()=>{if(document.hidden)return
  reset();paused=false;$('#overlay').hidden=true;unlock(sound);if(mode==='entry')fx('resumeFinish',entry)
- else if(mode==='opening'||mode==='run')fx('battle',mode==='opening'?t:openingLength+r.time)
+ else if(mode==='opening'||mode==='run')fx('battle',mode==='opening'?t:openingLength+r.time,r.next)
+ resumeAudio()
  if(mode==='entry'&&entry>=entryTime)tale.show(entry)
  paint()}],
  [sound?lang.mute:lang.unmute,()=>{toggle();quiet();pausePanel()}],
@@ -229,11 +255,14 @@ function pausePanel(){
 function pause(){
  if(mode==='failed'||mode==='done'){quiet();return}
  if(paused||!['run','opening','fall','entry'].includes(mode))return
- paused=true;reset();previewNext();quiet()
+ paused=true;reset();previewNext();pauseAudio()
  if(mode==='entry'){$('#tale').hidden=true;$('#gate').hidden=true}
  pausePanel()
 }
 function threat(){return sense(r)}
+function fallSound(name,side){
+ fx(name,side,fall.sword&&!fall.rear)
+}
 function finishFall(){
  mode='failed'
  $('#game').classList.remove('falling')
@@ -243,13 +272,13 @@ function finishFall(){
  const why=r.hit.rear?lang.rearNote:hints&&tip?'<b class="lesson">'+tip+'</b>':''
  const title=japanese()?rankBrush(r.next):'<strong class="rank">'+rank(r.next)+'</strong>'
  prepareShare(r,metres(r.d),false)
- dialog(r.hit.rear?lang.rear:r.hit.wrong?lang.wrong:lang.fail,r.hit.rear?lang.lost:lang.attacks[r.hit.k],title+score()+why,
-  [[lang.retry,start],[lang.send,shareResult],[lang.home,home]])
+ dialog(r.hit.rear?lang.rear:r.hit.wrong?lang.wrong:lang.fail,r.hit.rear?lang.lost:lang.attacks[r.hit.k],title+score()+campNote()+why,
+  [[lang.retry,start],[campText(lang.locale).resume,continueRun],[lang.send,shareResult],[lang.home,home]])
+ refreshCamp()
  fx('result',r.next)
 }
 function update(){
  if(mode==='opening'){
-  cues(t+dt,t,fx)
   t+=dt
   if(t>=openingLength-1e-7){t=0;mode='run'}
   return
@@ -257,19 +286,28 @@ function update(){
  if(mode==='run'){
   const prior=r.cp
   step(r,battleEvent)
-  if(!r.hit&&!r.entered&&r.cp>prior)signal()
+  // Follow the actual pose change, including early and buffered inputs.
+  const moves=r.performances[0]+r.performances[1]+r.performances[2]
+  if(moves!==playedMoves){
+   playedMoves=moves
+   if(r.a>=0&&!r.hit)fx('move',r.a)
+  }
+  if(!r.hit&&!r.entered&&r.cp>prior){
+   const saved=r.cp===halfway&&camp.save(r)
+   signal(saved)
+  }
   const near=threat()
   if(Math.floor((r.time-dt)*4)!==Math.floor(r.time*4)&&r.a!==1&&r.a!==0)fx('step')
-  if(Math.floor((r.time-dt)*2)!==Math.floor(r.time*2))fx('field',{near})
-  if(!near&&Math.floor((r.time-dt)*1.21)!==Math.floor(r.time*1.21))fx('melee',Math.sin(r.time*2.8)*.91)
+  if(r.time>=6.32&&Math.floor((r.time-dt)*2)!==Math.floor(r.time*2))fx('field',{near})
+  if(r.time>=6.32&&!near&&Math.floor((r.time-dt)*1.21)!==Math.floor(r.time*1.21))fx('melee',Math.sin(r.time*2.8)*.91)
   if(r.mounts.some(h=>Math.abs(h.x-r.x)<10)&&Math.floor((r.time-dt)*7)!==Math.floor(r.time*7))fx('hoof',Math.min(.9,Math.max(-.9,(r.mounts[0].x-r.x)/7)))
   if(r.hit){
    mode='fall'
    queue=[];held.clear();dismissMark()
-   quiet(false)
+   endBattle(r.hit,r.focus)
    fall=defeat(r)
    $('#game').classList.add('falling')
-   advanceDefeat(fall,0,fx)
+   advanceDefeat(fall,0,fallSound)
   }else if(r.entered)enterCamp()
  }
  t+=dt
@@ -325,7 +363,7 @@ function paint(){
 }
 function handle(v){
  if(mode==='run'){
-  if(v.type==='down'){let a=r.a;press(r,v.a,v.id);if(a!==r.a||r.early?.id===v.id)fx('move')}
+  if(v.type==='down')press(r,v.a,v.id)
   if(v.type==='up')release(r,v.id)
  }
 }
@@ -345,7 +383,7 @@ function loop(now){
  }
  if(mode==='fall'){
   last=now
-  if(advanceDefeat(fall,Math.min(delta,.1),fx))finishFall()
+  if(advanceDefeat(fall,Math.min(delta,.1),fallSound))finishFall()
   paint();return
  }
  const entered=performance.now()
@@ -417,6 +455,9 @@ window.onresize=()=>{if(mode!=='done'&&!(mode==='entry'&&entry>=entryTime)&&(w>h
 $('#turnPage').onclick=turnLeaf
 $('#talePause').onclick=pause
 $('#endSound').onclick=()=>{if(mode==='done'){toggle();if(sound)fx('triumph')}}
+$('#continue').onclick=continueRun
+window.addEventListener('pageshow',refreshCamp)
+window.addEventListener('storage',e=>{if(e.key===checkpointKey||e.key===null)refreshCamp()})
 $('#start').onclick=()=>start();$('#pause').onclick=pause
 $('.sound').onclick=toggle;setupLanguage(translate)
 $('#how').onclick=help

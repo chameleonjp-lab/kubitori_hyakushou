@@ -1,13 +1,14 @@
 // Repeated use may replace one-shot sources, never all the gain/pan nodes.
 import assert from 'node:assert/strict'
 import {fx,unlock,quiet} from '../src/audio/sound.mjs'
+import {cues} from '../src/audio/selection.mjs'
 let gains=0,panners=0,sources=[]
 class Node{
  connect(){}
  disconnect(){this.off=true}
 }
 class Audio{
- constructor(){this.sampleRate=32000;this.state='running'}
+ constructor(){this.currentTime=0;this.sampleRate=32000;this.state='running'}
  async resume(){this.state='running'}
  async suspend(){this.state='suspended'}
  async decodeAudioData(){return {duration:21}}
@@ -15,7 +16,7 @@ class Audio{
  createGain(){gains++;return Object.assign(new Node(),{gain:{}})}
  createStereoPanner(){panners++;return Object.assign(new Node(),{pan:{}})}
  createBufferSource(){
-  return Object.assign(new Node(),{playbackRate:{value:1},start(){sources.push(this)},stop(){this.stopped=true}})
+  return Object.assign(new Node(),{playbackRate:{value:1},start(_,at,duration){this.range=[at,duration];sources.push(this)},stop(){this.stopped=true}})
  }
 }
 globalThis.OfflineAudioContext=Audio
@@ -32,6 +33,7 @@ for(let trial=0;trial<500;trial++){
 }
 assert.equal(gains,4);assert.equal(panners,2)
 for(let n=10;n<=60;n+=10)fx('clear',{id:n-1},true)
-assert.deepEqual(sources.map(a=>a.playbackRate.value),[1,1.125,1.3333,1.5,1.6875,2])
+assert.deepEqual(sources.map(a=>a.range),[10,20,30,40,50,60].map(n=>cues['clear'+n].slice(1)))
+assert(sources.every(a=>a.playbackRate.value===1))
 quiet()
 console.log({gains,panners,plays:2000,tones:sources.length})

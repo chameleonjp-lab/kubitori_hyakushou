@@ -1,3 +1,4 @@
+import {campText} from '../i18n/checkpoint.mjs'
 import {lang,rank,count} from '../i18n/index.mjs'
 import {cardKey} from './score-link.mjs'
 import {shareHint} from '../i18n/share.mjs?v=direct1'
@@ -9,6 +10,7 @@ export function message(result){
  if(!result)return lang.promo+'\n'+hashtag
  const {won,distance,dodges,title,time}=result
  return [lang.challenge+' '+(won?lang.win:lang.lost),title,
+  ...(result.resumed?[campText(lang.locale).note]:[]),
   [distance,lang.dodges+' '+dodges,...(won?[time]:[])].join(' · '),hashtag].join('\n')
 }
 export function shareURL(result){
@@ -53,7 +55,8 @@ async function renderCard(result){
  ctx.strokeStyle='#ffdfa6';ctx.strokeRect(73,71,215,54)
  line(result.won?lang.gate:lang.lost,87,109,33,ivory,187)
  line('Running Farmer',322,110,36,gold,350)
- line(result.title,66,245,76,ivory,625)
+ line(result.title,66,result.resumed?212:245,result.resumed?68:76,ivory,625)
+ if(result.resumed)line(campText(lang.locale).note,70,263,30,gold,600)
  ctx.fillStyle='#e6be7680'
  for(const y of [284,470])ctx.fillRect(70,y,570,2)
  line(lang.distance,69,342,32,gold,270)
@@ -102,7 +105,7 @@ export function clearShare(){
 export function prepareShare(r,distance,won){
  clearShare()
  const result={metres:Math.floor(r.d),evades:r.next,distance,dodges:count(r.next),
-  time:formatTime(r),title:rank(r.next),won}
+  time:formatTime(r),title:rank(r.next),won,resumed:r.resumed}
  current=result
  result.ready=renderCard(result).then(blob=>{
   if(current!==result)return

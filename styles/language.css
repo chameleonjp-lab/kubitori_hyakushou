@@ -85,3 +85,26 @@ html:not(:lang(ja)) #lines{display:block;width:min(85vw,780px);max-height:100%;a
 /* Keep long translated instructions inside a scrollable panel. */
 #overlay{grid-template: minmax(0,1fr) / minmax(0,1fr)}
 .cleared article{overflow-x:hidden}
+
+/* The half-way choice has its own row; the regular start stays available. */
+nav #continue,.failed #options .continue{
+ flex-basis:82%;min-height:44px;white-space:normal;line-height:1.22;
+ font-size:clamp(15px,2.2dvh,21px);font-weight:bold
+}
+nav #continue{color:#ffe3a2;max-width:390px}
+@media(min-height:541px),(orientation:portrait){
+ nav #continue{margin-inline:max(8%,calc(50% - 195px))}
+}
+.failed #options .continue{
+ color:#691707;border-block:1px solid #97653e;letter-spacing:.04em
+}
+.campNote{font-size:clamp(13px,2dvh,18px);letter-spacing:.05em;color:#7b1c0a}
+.cleared .campNote{color:#f6d590;margin-top:.55em}
+@media(orientation:landscape) and (max-height:540px){
+ #menu nav #continue,.failed #options .continue{flex-basis:50%;font-size:14px;min-height:40px}
+ #menu:has(#continue:not([hidden])) .premise{line-height:1.2}
+ #menu nav #continue{padding-inline:4px;text-wrap:balance}
+}
+@media(orientation:landscape) and (max-height:350px){
+ #menu:has(#continue:not([hidden])) h1{width:49dvh}
+}
