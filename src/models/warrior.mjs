@@ -175,8 +175,7 @@ class Surface {
  }
 }
 function crestRidge(m,pts,s){
- // Shared only by the existing medium ornamental crest and the optional
- // individual low crest; both retain their original boundary.
+ // The near and lightweight helmets have the same ridged crest.
  const raw=s===1?pts.slice().reverse():pts,base=m.p.length/3
  const middle=(a,b,d)=>[mix(a[0],b[0],.5),mix(a[1],b[1],.5),mix(a[2],b[2],.5)+d]
  for(const q of pts)m.vertex(...q,gold)
@@ -189,7 +188,14 @@ function crestRidge(m,pts,s){
  }
  const rear=base+7
  for(const q of pts)m.vertex(q[0],q[1],q[2]-.009,gold,.54)
- for(let k=1;k<4;k++)m.i.push(rear,rear+k+1,rear+k)
+ // The crescent is concave. A fan from its root folds a triangle
+ // across the notch, facing out from the back. Split at the inner elbow
+ // instead and mirror the *same* diagonals on both sides of the helmet.
+ const back=k=>rear+(s===1?4-k:k)
+ for(const [a,b,c] of [[0,1,4],[1,3,4],[1,2,3]]){
+  if(s===1)m.i.push(back(a),back(b),back(c))
+  else m.i.push(back(a),back(c),back(b))
+ }
  for(let k=0;k<5;k++){
   const j=(k+1)%5;m.i.push(base+k,rear+k,base+j,base+j,rear+k,rear+j)
  }
@@ -203,13 +209,13 @@ function farmerNeckDelta(c,team){
  return delta
 }
 // Partition the actual torso instead of stacking nearly coplanar layers.
-function distantPeasantCollar(geo,rearStraps=false,neckTeam=null){
+function distantPeasantCollar(geo,team){
  const p=geo.attributes.position.array,n=geo.attributes.normal.array,c=geo.attributes.color.array,i=geo.index.array
  const pos=[],norm=[],color=[],idx=[],base=p.length/3
  // Keep the original color in the exact vertex-order key and every
  // split. Carry only the display delta alongside it, then apply it
  // after the existing partition and conformation are complete.
- const neckDelta=neckTeam===null?null:farmerNeckDelta(c,neckTeam)
+ const neckDelta=farmerNeckDelta(c,team)
  // Reuse an index only when all nine GPU attribute floats match bit for bit.
  // In particular, keep distinct collar/cloth vertices along the colour seam.
  const ids=new Map(),raw=new Float32Array(9),bits=new Uint32Array(raw.buffer)
@@ -219,7 +225,7 @@ function distantPeasantCollar(geo,rearStraps=false,neckTeam=null){
   const k=key(xyz,no,col),known=ids.get(k)
   if(known!==undefined)return known
   const at=base+pos.length/3
-  ids.set(k,at);pos.push(...xyz);norm.push(...no);color.push(...col);if(neckDelta)neckDelta.push(...delta);return at
+  ids.set(k,at);pos.push(...xyz);norm.push(...no);color.push(...col);neckDelta.push(...delta);return at
  }
  const cross=(a,b)=>a[0]*b[1]-a[1]*b[0],sub=(a,b)=>[a[0]-b[0],a[1]-b[1]]
  const area=poly=>poly.length<3?0:poly.reduce((s,a,k)=>s+cross(a,poly[(k+1)%poly.length]),0)/2
@@ -271,12 +277,12 @@ function distantPeasantCollar(geo,rearStraps=false,neckTeam=null){
  // Carry the two D1 rear leather diagonals from their existing shoulder
  // and hip anchors onto the original back cloth, without a second surface.
  const rearTint=new T.Color(hide).multiplyScalar(.92).toArray(),rearQuads=[]
- if(rearStraps)for(const s of sides){
+ for(const s of sides){
   const top=[s*.113,.464],bottom=[-s*.133,.104]
   rearQuads.push([[top[0]-.019,top[1]],[bottom[0]-.019,bottom[1]],[bottom[0]+.019,bottom[1]],[top[0]+.019,top[1]]])
  }
  for(let f=0;f<i.length;f+=3){
-  const sourceFace=[i[f],i[f+1],i[f+2]],rear=rearStraps&&sourceFace.reduce((v,k)=>v+p[k*3+2],0)<0
+  const sourceFace=[i[f],i[f+1],i[f+2]],rear=sourceFace.reduce((v,k)=>v+p[k*3+2],0)<0
   const face=rear?[sourceFace[0],sourceFace[2],sourceFace[1]]:sourceFace
   // First 42 vertices are original cloth rings; all other parts untouched.
   if(face.some(v=>v>=42)){idx.push(...sourceFace);continue}
@@ -294,7 +300,7 @@ function distantPeasantCollar(geo,rearStraps=false,neckTeam=null){
      xyz[d]+=weights[a]*tp[a][d]
      normal[d]+=weights[a]*n[3*face[a]+d]
      tint[d]+=weights[a]*c[3*face[a]+d]
-     if(neckDelta)displayDelta[d]+=weights[a]*neckDelta[3*face[a]+d]
+     displayDelta[d]+=weights[a]*neckDelta[3*face[a]+d]
     }
     const len=Math.hypot(...normal)
     corners.push(vertex(xyz,normal.map(x=>x/len),marked?(rear?rearTint:hempCollar):tint,marked?[0,0,0]:displayDelta))
@@ -307,6 +313,9 @@ function distantPeasantCollar(geo,rearStraps=false,neckTeam=null){
  const W=Array.from(p).concat(pos).map(Math.fround),N=Array.from(n).concat(norm).map(Math.fround),C=Array.from(c).concat(color).map(Math.fround)
  const joints=new Map()
  for(let v=base;v<W.length/3;v++){const xyz=W.slice(3*v,3*v+3);joints.set(xyz.join('/'),xyz)}
+ // Test only points that can lie on this edge. The same edge of a
+ // shared triangle occurs many times during subdivision.
+ const candidates=Array.from(joints.values())
  const repaired=[]
  function conform(a,b,c){
   const tri=[a,b,c]
@@ -314,12 +323,14 @@ function distantPeasantCollar(geo,rearStraps=false,neckTeam=null){
    const x=tri[edge],y=tri[(edge+1)%3],z=tri[(edge+2)%3],i=3*x,j=3*y
    const u=W[j]-W[i],v=W[j+1]-W[i+1],w=W[j+2]-W[i+2],len=u*u+v*v+w*w
    if(len<1e-14)continue
-   for(const xyz of joints.values()){
+   const lo=min(W[i+1],W[j+1])-1e-7,hi=max(W[i+1],W[j+1])+1e-7
+   for(const xyz of candidates){
+    if(xyz[1]<lo||xyz[1]>hi)continue
     const dx=xyz[0]-W[i],dy=xyz[1]-W[i+1],dz=xyz[2]-W[i+2],t=(dx*u+dy*v+dz*w)/len
     if(t<=1e-5||t>=1-1e-5||(dx-t*u)**2+(dy-t*v)**2+(dz-t*w)**2>1e-14)continue
     const at=(buf)=>[0,1,2].map(k=>buf[i+k]+t*(buf[j+k]-buf[i+k]))
     const nn=at(N),length=Math.hypot(...nn),cc=at(C),normal=nn.map(y=>y/length)
-    const id=vertex(xyz,normal,cc,neckDelta?at(neckDelta):[0,0,0])
+    const id=vertex(xyz,normal,cc,at(neckDelta))
     if(3*id>=W.length){W.push(...xyz);N.push(...normal.map(Math.fround));C.push(...cc.map(Math.fround))}
     conform(x,id,z);conform(id,y,z);return
    }
@@ -330,7 +341,7 @@ function distantPeasantCollar(geo,rearStraps=false,neckTeam=null){
  geo.setAttribute('position',new T.Float32BufferAttribute([...p,...pos],3))
  geo.setAttribute('normal',new T.Float32BufferAttribute([...n,...norm],3))
  const displayColors=[...c,...color]
- if(neckDelta)for(let k=0;k<displayColors.length;k++)if(neckDelta[k])displayColors[k]+=neckDelta[k]
+ for(let k=0;k<displayColors.length;k++)if(neckDelta[k])displayColors[k]+=neckDelta[k]
  geo.setAttribute('color',new T.Float32BufferAttribute(displayColors,3))
  geo.setIndex(repaired)
  return geo
@@ -407,7 +418,7 @@ const SODE_SECTIONS={
 }
 function wardrobe({team,chief,peasant,detail,dressed}){
  const armour=dressed&&!peasant,bindings=dressed&&peasant
- const simpleFarmerStraps=!dressed&&peasant&&!chief
+ const simpleFarmerStraps=detail===0&&!dressed&&peasant&&!chief
  const rich=detail>1,med=detail>0,command=chief&&rich&&!peasant,n=command?14:[7,10,18][detail]
  const laq=chief?0x24262c:team?0x20374b:0x93291c,
        rim=chief?gold:team?0xb6a582:0xbf884d,
@@ -474,15 +485,14 @@ function wardrobe({team,chief,peasant,detail,dressed}){
    return
   }
   const geometry=o.bake()
-  // Only the ordinary simple farmer body uses this alternate library;
-  // keep the unmodified base colors available to the individual splitter.
-  if(simpleFarmerStraps&&peasant&&!chief&&name==='body'){
+  // Use skin on the neck rings of the simplified crowd as well.
+  if(simpleFarmerStraps&&name==='body'){
    const c=geometry.attributes.color.array,delta=farmerNeckDelta(c,team)
    for(let k=4*7*3;k<6*7*3;k++)c[k]+=delta[k]
   }
   if(o.preparedNormals)geometry.setAttribute('normal',new T.Float32BufferAttribute(o.preparedNormals,3))
   library[name]=bindings&&name==='body'?
-   distantFarmerWaistKnot(distantPeasantCollar(geometry,true,team)):geometry
+   distantFarmerWaistKnot(distantPeasantCollar(geometry,team)):geometry
  }
  const folds=(p,a,j,k)=>{
   const crease=sin(a*5-.63*j+.25*sin(a*3))

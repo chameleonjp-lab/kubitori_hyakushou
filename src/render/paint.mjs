@@ -6,7 +6,7 @@ import {fieldMaterials,lacquer} from './lighting.mjs'
 import {mobilize,openingLength,charge} from './opening.mjs'
 import * as T from '../../vendor/three/three.mjs'
 import {farmer} from '../models/farmer.mjs'
-import {warrior} from '../models/warrior.mjs'
+import {warrior} from '../models/warrior.mjs?v=v142a'
 import {horse} from '../models/horse.mjs'
 import {katana} from '../models/hands.mjs'
 import {sockets,fieldBlade} from '../models/sword.mjs'
@@ -465,6 +465,11 @@ export function theater(canvas,imgs){
   flock({d:130,cp:125,time:0},false)
   for(const pool of fighters.values())for(const actor of pool)actor.visible=false
   for(const peasant of [false,true]){
+   // The opening camera may cull the allied front row on a narrow
+   // screen. Bake both teams' lightweight clothing before the first charge.
+   const ally=next(1,peasant,0)
+   ally.position.set(0,0,-1)
+   ally.pose({time:0,weapon:peasant?'spear':'katana'})
    for(const detail of [0,1,2]){
     const reserve=detail===2?2:4
     for(let i=0;i<reserve;i++){
