@@ -1,272 +1,188 @@
-import {fanfare,resultTier} from './fanfare.mjs'
+import {resultTier} from './fanfare.mjs'
 import {celebration} from '../ui/ending.mjs'
-import {cues} from './cues.mjs'
-let lastCall,victoryTrack,battle,effects,preparation,music,transport
-const intro=8.8,period=64
-// Decode the local instruments off the render path. The offline decoder
-// has no output, and the live audio device is created only on a gesture.
-async function prepare(){
- const Offline=globalThis.OfflineAudioContext||globalThis.webkitOfflineAudioContext
- if(!Offline)return
- const decoder=new Offline(2,1,32000)
- async function read(name){
-  const response=await fetch(new URL('../../assets/audio/'+name+'.mp3',import.meta.url))
-  if(!response.ok)throw Error(name)
-  const source=await response.arrayBuffer()
-  const data=await decoder.decodeAudioData(source)
-  // Some decoders return every MP3 frame without removing LAME delay.
-  // Only shift the verified untrimmed length of these local 44.1 kHz masters.
-  const full={battle:72.829388,effects:22.073469,victory:35.448163}
-  if(Math.abs(data.duration-full[name])<2/data.sampleRate){
-   const skip=Math.round(1105*data.sampleRate/44100)
-   for(let i=0;i<data.numberOfChannels;i++){
-    const channel=data.getChannelData(i)
-    channel.copyWithin(0,skip).fill(0,channel.length-skip)
-   }
-  }
+import {cues,untrimmed} from './selection.mjs'
+
+const intro=8.8,period=64,voiceLimit=18
+const buffers=new Map(),pending=new Map(),active=new Set(),idle=[[],[]]
+let ctx,decoder,enabled=true,silent=false,music,epoch=0,rankKey,stepNumber=0,hoofNumber=0
+const rankName=n=>'rank'+resultTier(n)+(resultTier(n)===5?'-c':'-b')
+
+// Decode each score ahead of its five-dodge bracket. Only one bracket
+// stays resident, including across repeated retries or a 500 m restart.
+function load(name){
+ if(buffers.has(name))return Promise.resolve(buffers.get(name))
+ if(pending.has(name))return pending.get(name)
+ if(!decoder)return Promise.resolve(null)
+ const task=read(name).then(data=>{
+  if(!name.startsWith('rank')||name===rankKey)buffers.set(name,data)
   return data
- }
- prebaked=[dodgeTone(decoder,false),dodgeTone(decoder,true)]
- await Promise.allSettled([
-  read('effects').then(data=>{effects=data}),
-  read('battle').then(data=>{battle=data;if(transport)accompany(transport.offset+ctx.currentTime-transport.since)}),
-  read('victory').then(data=>{victoryTrack=data})
- ])
+ }).catch(()=>null).finally(()=>pending.delete(name))
+ pending.set(name,task)
+ return task
 }
-function accompany(offset){
- if(!enabled||!ctx||ctx.state==='closed')return
- transport={since:ctx.currentTime,offset}
- if(!battle||music)return
- const source=ctx.createBufferSource()
- source.buffer=battle
- source.loop=true;source.loopStart=intro;source.loopEnd=Math.min(battle.duration,intro+period)
- const gain=ctx.createGain()
- gain.gain.setValueAtTime(0,ctx.currentTime)
- gain.gain.linearRampToValueAtTime(.5,ctx.currentTime+.045)
- source.connect(gain);gain.connect(ctx.destination)
- const at=offset<intro?offset:intro+(offset-intro)%(source.loopEnd-intro)
- source.start(0,at)
- music={source,gain}
-}
-function stopMusic(){
- transport=null
- if(!music)return
- music.source.stop();music.source.disconnect();music.gain.disconnect()
- music=null
-}
-// Decode once during the run. Never start playback from a fetch callback.
-async function prepareVictory(device){
- if(!device.decodeAudioData)return
- try{
-  const response=await fetch(new URL('../../assets/audio/victory.mp3',import.meta.url))
-  if(!response.ok)return
-  const audio=await device.decodeAudioData(await response.arrayBuffer())
-  if(device===ctx)victoryTrack=audio
- }catch{} // Offline: use the separate major-key call below.
-}
-let fallbackCall
-function victorySound(offset=0){
- if(!enabled||!ctx||ctx.state==='closed')return
- // Starting on a resuming context lets iOS queue the offset until it is live.
- // The story and the fanfare never bleed across a page turn. Limit
- // duration in audio time even if a frame is late or the tab is hidden.
- if(victoryTrack){
-  if(offset>=celebration)sample(victoryTrack,celebration,.88)
-  else sample(victoryTrack,offset,.79,celebration-offset)
-  return
- }
- if(offset>=celebration)offset=0
- if(offset>=5.1)return
- if(fallbackCall){sample(fallbackCall,offset);return}
- const sr=ctx.sampleRate,track=ctx.createBuffer(1,Math.ceil(sr*5.1),sr)
- const out=track.getChannelData(0)
- for(const [at,freq,length] of [[0,294,.46],[.45,440,.64],[1.2,587,.48],[1.8,659,.56],[2.4,880,1.8],[2.4,587,1.9],[2.4,370,2],[2.4,147,2.35]]){
-  for(let i=0;i<sr*length;i++){
-   const t=i/sr,p=Math.PI*2*freq*t
-   const amp=.14*Math.min(1,t/.025)*(1-t/length)
-   out[Math.round(at*sr)+i]+=amp*(Math.sin(p)+.31*Math.sin(2*p)+.12*Math.sin(3*p))
+async function read(name){
+ const res=await fetch(new URL('../../assets/audio/'+name+'.mp3',import.meta.url))
+ if(!res.ok)throw Error(name)
+ const data=await decoder.decodeAudioData(await res.arrayBuffer())
+ // A few WebKit builds expose the encoder lead-in. Only compensate for
+ // the complete untrimmed frame count, never for gapless decoder output.
+ const full=name==='battle'?72.829388:untrimmed[name]
+ if(Math.abs(data.duration-full)<2/data.sampleRate){
+  const skip=Math.round(1105*data.sampleRate/44100)
+  for(let i=0;i<data.numberOfChannels;i++){
+   const x=data.getChannelData(i)
+   x.copyWithin(0,skip).fill(0,x.length-skip)
   }
  }
- fallbackCall=track;sample(track,offset)
+ return data
 }
-let ctx,buf,success,prebaked,active=new Set(),enabled=true
-const voiceLimit=18
-// Only AudioBufferSourceNode is single-use. Lease gain/pan strips for
-// simultaneous instrument voices. Reclaim them on both end and interruption.
-const idle=[[],[]]
-function strip(withPan){
- const pool=idle[Number(withPan)]
- if(pool.length)return pool.pop()
- const gain=ctx.createGain()
- const pan=withPan?ctx.createStereoPanner():null
- pan?.connect(gain);gain.connect(ctx.destination)
- return {gain,pan,pool}
+function prepare(){
+ const Offline=globalThis.OfflineAudioContext||globalThis.webkitOfflineAudioContext
+ try{decoder??=Offline?new Offline(2,1,32000):ctx}catch{decoder=ctx}
+ if(!decoder)return
+ return Promise.all(['advance','clash','battle','honours'].map(load))
+}
+function anticipate(n){
+ const key=rankName(n)
+ if(key!==rankKey){
+  buffers.delete(rankKey)
+  rankKey=key
+  load(key)
+ }
+ if(n>=60){load('finish-b');load('triumph-b')}
 }
 function track(a,release){
  active.add(a)
  a.onended=()=>{
   if(!active.delete(a))return
-  a.onended=null;a.disconnect();release?.()
+  a.onended=null
+  a.disconnect()
+  release()
  }
 }
+function strip(withPan){
+ const pool=idle[Number(withPan)]
+ if(pool.length)return pool.pop()
+ const gain=ctx.createGain(),pan=withPan?ctx.createStereoPanner():null
+ pan?.connect(gain);gain.connect(ctx.destination)
+ return {gain,pan,pool}
+}
+function play(buffer,at,duration,level,pan=0,delay=0,priority=false){
+ if(!buffer||duration<=0||active.size>=voiceLimit-(priority?0:1))return
+ const a=ctx.createBufferSource(),channel=strip(!!(pan&&ctx.createStereoPanner))
+ a.buffer=buffer
+ channel.gain.gain.value=level
+ if(channel.pan)channel.pan.pan.value=Math.max(-1,Math.min(1,pan))
+ a.connect(channel.pan||channel.gain)
+ track(a,()=>channel.pool.push(channel))
+ a.start(ctx.currentTime+delay,at,duration)
+}
+function clip(name,level,pan=0,offset=0,delay=0,priority=false){
+ const [bank,start,duration]=cues[name]
+ play(buffers.get(bank),start+offset,duration-offset,level,pan,delay,priority)
+}
+// A late download may only join the still-current scene. Skip elapsed
+// audio, including when a saved run resumes partway through the BGM.
+function whenReady(name,offset,fn){
+ const data=buffers.get(name)
+ if(data)return fn(data,offset)
+ const token=epoch,started=ctx.currentTime
+ load(name).then(data=>{
+  if(data&&enabled&&epoch===token&&ctx.state!=='closed')fn(data,offset+ctx.currentTime-started)
+ })
+}
+function accompany(buffer,offset){
+ if(music)return
+ const source=ctx.createBufferSource(),gain=ctx.createGain()
+ source.buffer=buffer;source.loop=true
+ source.loopStart=intro;source.loopEnd=Math.min(buffer.duration,intro+period)
+ gain.gain.setValueAtTime(0,ctx.currentTime)
+ gain.gain.linearRampToValueAtTime(.44,ctx.currentTime+.045)
+ source.connect(gain);gain.connect(ctx.destination)
+ source.start(0,offset<intro?offset:intro+(offset-intro)%(source.loopEnd-intro))
+ music={source,gain}
+}
+function score(name,offset,level){
+ whenReady(name,offset,(buffer,at)=>{
+  const end=name==='finish-b'?Math.min(celebration,buffer.duration):buffer.duration
+  play(buffer,at,end-at,level,0,0,true)
+ })
+}
 export function quiet(suspend=true){
- stopMusic()
+ epoch++
+ silent=suspend
+ if(music){
+  music.source.stop();music.source.disconnect();music.gain.disconnect()
+  music=null
+ }
  for(const a of active){try{a.stop()}catch{} a.onended?.()}
- active.clear();if(suspend)ctx?.suspend().catch(()=>{})
+ if(suspend)ctx?.suspend().catch(()=>{})
 }
 export function unlock(on){
- enabled=on
+ enabled=on;silent=!on
  if(!on)return quiet()
  try{
   if(!ctx||ctx.state==='closed'){
    idle[0].length=idle[1].length=0
    ctx=new (window.AudioContext||window.webkitAudioContext)()
-   buf=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate)
-   lastCall=null;if(!victoryTrack&&!preparation)prepareVictory(ctx)
-   success=prebaked||[dodgeTone(ctx,false),dodgeTone(ctx,true)]
-   let v=buf.getChannelData(0)
-   for(let i=0;i<v.length;i++)v[i]=Math.random()*2-1
   }
   ctx.resume().catch(()=>{})
+  prepare()
  }catch{}
 }
-function play(hz,end,d,v,noisy=false,pan=0){
- if(!enabled||ctx?.state!=='running'||active.size>=voiceLimit-1)return
- const now=ctx.currentTime,g=ctx.createGain(),a=noisy?ctx.createBufferSource():ctx.createOscillator()
- let filter=a
- if(noisy){a.buffer=buf;filter=ctx.createBiquadFilter();filter.type='bandpass';filter.Q.value=.86;a.connect(filter)}
- filter.frequency.setValueAtTime(hz,now);filter.frequency.exponentialRampToValueAtTime(end,now+d)
- g.gain.setValueAtTime(.0001,now);g.gain.exponentialRampToValueAtTime(v,now+.009);g.gain.exponentialRampToValueAtTime(.0001,now+d)
- filter.connect(g)
- if(pan&&ctx.createStereoPanner){let p=ctx.createStereoPanner();p.pan.value=pan;g.connect(p);p.connect(ctx.destination)}
- else g.connect(ctx.destination)
- track(a,()=>g.disconnect());a.start();a.stop(now+d)
-}
-// Two struck notes: a short wooden knock with a softer, higher resonance.
-// Bake both phrases once per AudioContext. Their timing is in the sample
-// data; pausing cancels the entire phrase, including the third note.
-function dodgeTone(context,accent){
- const sr=context.sampleRate,length=accent?.37:.236
- const buffer=context.createBuffer(1,Math.ceil(sr*length),sr)
- const samples=buffer.getChannelData(0),tau=2*Math.PI
- function strike(when,hz,level,decay){
-  const offset=Math.round(sr*when)
-  for(let i=offset;i<samples.length;i++){
-   const t=(i-offset)/sr
-   const phase=tau*hz*(t+.00016*(1-Math.exp(-t/.007)))
-   const tap=.40*Math.sin(2.79*phase+.08)*Math.exp(-t/.011)
-            +.18*Math.sin(4.08*phase)*Math.exp(-t/.005)
-   // Hard bachi attack, plucked koto harmonics and a brief bridge buzz.
-   const ring=Math.sin(phase)+.26*Math.sin(2.014*phase)*Math.exp(-t/.046)
-     +.17*Math.sin(3.004*phase)*Math.exp(-t/.034)+.11*Math.sin(4.03*phase)*Math.exp(-t/.009)
-   const rise=1-Math.exp(-t/.00135)
-   samples[i]+=level*rise*(tap+Math.exp(-t/decay)*ring)
-  }
- }
- strike(0,587.33,.128,.036)
- strike(.056,880,.103,.042)
- if(accent)strike(.138,1174.66,.089,.057)
- const fade=Math.round(.024*sr)
- for(let i=0;i<fade;i++)samples[samples.length-1-i]*=.5-.5*Math.cos(Math.PI*i/fade)
- return buffer
-}
-function successSound(accent,rate){
- if(!enabled||ctx?.state!=='running'||!success||active.size>=voiceLimit)return
- // The last voice is reserved for feedback, even during a volley.
- sample(success[accent?1:0],0,1,undefined,rate)
-}
-function sample(buffer,offset=0,level=1,duration,rate=1){
- const a=ctx.createBufferSource()
- a.buffer=buffer
- if(rate!==1)a.playbackRate.value=rate
- let gain
- if(level!==1&&ctx.createGain){
-  gain=ctx.createGain();gain.gain.value=level;a.connect(gain);gain.connect(ctx.destination)
- }else a.connect(ctx.destination)
- track(a,()=>gain?.disconnect())
- if(duration==null)a.start(0,offset)
- else a.start(0,offset,duration)
-}
-// Named phrases share one decoded buffer. Offset and duration select a
-// single instrument gesture; the silences between them guard MP3 tails.
-let stepNumber=0
-function instrument(name,pan=0,level=1){
- if(!enabled||!ctx||ctx.state==='closed'||active.size>=voiceLimit-1)return
- const span=cues[name]
- if(!span)return
- if(!effects){
-  if(name==='conch')horn()
-  else if(name==='salvo'||name==='boom')play(137,49,.54,.28)
-  else if(name==='whistle'||name==='volley')play(1860,645,.37,.11,true,pan)
-  else if(name!=='field')play(356,189,.104,.085*level,false,pan)
+function attack(e){
+ const pan=.54*e.side,k=e.k
+ // Cue the warning once. Direct shots already contain their bowstring.
+ // Volley impacts and incoming shells are separate simulation events.
+ if(k===6||k===13){
+  clip('warnShot',.74,pan)
+  const delay=Math.max(0,e.flight-(k===6?1.04:.48))
+  clip('attack'+k,k===6?.40:.42,pan*.38,0,delay)
   return
  }
- const a=ctx.createBufferSource(),channel=strip(!!(pan&&ctx.createStereoPanner))
- a.buffer=effects;channel.gain.gain.value=level
- if(channel.pan)channel.pan.pan.value=Math.max(-1,Math.min(1,pan))
- a.connect(channel.pan||channel.gain)
- if(name==='step'||name==='hoof'||name==='charge'){
-  a.playbackRate.value=[.97,1.026,1,.944,1.043][stepNumber++%5]
- }
- track(a,()=>channel.pool.push(channel))
- a.start(0,span[0],span[1])
+ if(k===2)clip('warnGun',.36,pan)
+ else if(k===7)clip('warnHorse',.33,pan)
+ else if([1,3,4,10,12].includes(k))clip('warnBlade',.33,pan)
+ // The audition clips are stereo; compensate for the original flank.
+ const original=[1,1,1,-1,1,1,1,-1,-1,1,-1,1,1,1][k]
+ clip('attack'+k,k===2?.55:k===7?.49:.70,e.side===original?0:.85*e.side)
 }
-export function fx(name,e,accent=false){
+export function fx(name,e,extra=false){
+ if(name==='prepare')return prepare()
+ if(silent||!enabled||!ctx||ctx.state==='closed'||ctx.state==='interrupted')return
  switch(name){
- case 'prepare':
-  return preparation??=prepare().catch(()=>{preparation=null})
- case 'battle':stepNumber=0;accompany(e||0);break
- case 'finish':stopMusic();victorySound();break
- case 'resumeFinish':victorySound(e);break
- case 'triumph':victorySound(celebration);break
- case 'signal':
-  if(e===4||e===7)instrument('conch',0,.46)
-  else instrument(e%2?'march':'charge',e%2?-.3:.3,.49)
+ case 'battle':
+  stepNumber=hoofNumber=0
+  anticipate(extra||0)
+  whenReady('battle',e,accompany)
+  if(e<intro)whenReady('advance',e,(_,at)=>clip('opening',.86,0,at))
+  if(e<intro+cues.scene[2])whenReady('advance',e,(_,at)=>clip('scene',.32,0,Math.max(0,at-intro),Math.max(0,intro-at)))
   break
- case 'clear':
-  // Ascending pentatonic answers punctuate each ten dodges. Use the
-  // existing decoded strings and a single voice, even on the sixtieth.
-  successSound(accent,accent&&(e.id+1)%10===0?[1,1.125,1.3333,1.5,1.6875,2][(e.id+1)/10-1]:1)
-  break
- case 'field':instrument(name,0,e?.near?.2:.73);break
- case 'warn':{
-  const kind=e.k===2?'warnGun':e.k===7?'warnHorse':[5,6,11,13].includes(e.k)?'warnShot':
-   [1,3,4,10,12].includes(e.k)?'warnBlade':null
-  if(kind)instrument(kind,.57*(e.side||0))
+ case 'finish':score('finish-b',0,.94);break
+ case 'resumeFinish':score('finish-b',e,.94);break
+ case 'triumph':score('triumph-b',0,1.12);break
+ case 'result':score(rankName(e),0,.91);break
+ case 'signal':clip('flag'+e,.64);break
+ case 'clear':{
+  const n=e.id+1
+  if(n%5===0)anticipate(n)
+  clip('clear'+(n>0&&n<=60&&n%10===0?n:extra?5:1),extra?.76:.56,0,0,0,true)
   break
  }
- case 'result':{
-  if(!enabled||ctx?.state!=='running')break
-  const tier=resultTier(e)
-  if(lastCall?.tier!==tier)lastCall={tier,buffer:fanfare(ctx,tier)}
-  sample(lastCall.buffer)
+ case 'move':clip(['move','jump','back'][e],.60);break
+ case 'step':clip('step'+stepNumber++%5,.21);break
+ case 'hoof':clip('hoof'+hoofNumber++%5,.34,.64*e);break
+ case 'field':clip(e.near?'fieldNear':'field',.16);break
+ case 'melee':clip('melee',.23,.62*e);break
+ case 'warn':attack(e);break
+ case 'boom':clip('shellHit',.74,e.side===1?0:-.85);break
+ case 'whistle':clip(name,.56,.56*e.side);break
+ case 'hail':clip(name,.80,.56*e.side);break
+ case 'cut':clip('bladeImpact',.63,e>0?.84:0);clip('cut',.37,.55*e);break
+ case 'ground':
+  if(extra)clip('bladeFall',.54)
+  clip('ground',extra?.32:.70)
   break
+ case 'thrust':case 'rearRush':case 'rearHit':clip(name,.75,(e||0)*.52);break
  }
- default:{
-  const side=typeof e==='number'?e:e?.side||0
-  instrument(name,side*.62)
- }
- }
-}
-// A breath-driven shell trumpet. Slur between the two resonances of one bore.
-function horn(){
- if(!enabled||ctx?.state!=='running')return
- const sr=ctx.sampleRate,d=2.26,b=ctx.createBuffer(1,Math.ceil(sr*d),sr),v=b.getChannelData(0)
- let phase=0,noise=0,lp=0,prev=0
- const ease=x=>Math.min(1,Math.max(0,x))
- for(let i=0;i<v.length;i++){
-  const t=i/sr
-  const air=ease(t/.12)*ease((1.86-t)/.24)*(.94+.042*Math.sin(t*21)+.018*Math.cos(37*t))
-  const f=173.8+6.7*ease(t/.21)+89.4*ease((t-.545)/.076)-13*ease((t-1.51)/.37)
-  noise=.95*noise+.05*(Math.random()*2-1)
-  phase+=Math.PI*2*(f+1.16*Math.sin(t*26)+noise*4)/sr
-  const wave=Math.sin(phase)+.49*Math.sin(2*phase+.6)+.42*Math.sin(3*phase+1)+.19*Math.sin(4*phase+1.45)+.1*Math.sin(6*phase)
-  const raw=Math.tanh(wave*air*1.49)+air*(noise-prev)*1.18
-  prev=noise;lp+=.32*(raw-lp)
-  let echo=0
-  for(let k of [.13,.217,.36])if(i>=sr*k)echo+=v[i-Math.floor(sr*k)]*.142
-  v[i]=(.222*lp+echo)*ease((d-t)/.26)
- }
- const a=ctx.createBufferSource();a.buffer=b;a.connect(ctx.destination)
- track(a);a.start()
 }

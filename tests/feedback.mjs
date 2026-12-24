@@ -1,56 +1,43 @@
-// Check the real synthesized samples using a minimal audio device double.
+// Check the selected recorded phrases using a minimal audio device double.
 import assert from 'node:assert/strict'
 import {brush,praise} from '../src/ui/brush.mjs'
 import {total} from '../src/core/front.mjs'
 import {glyphs} from '../src/ui/praise-glyphs.mjs'
 import {fx,unlock,quiet} from '../src/audio/sound.mjs'
-const calls=[],buffers=[]
+import {cues} from '../src/audio/selection.mjs'
+const calls=[]
 let device
 class TestAudio {
- constructor(){device=this;this.state='suspended';this.sampleRate=48000}
+ constructor(){device=this;this.state='suspended';this.sampleRate=48000;this.currentTime=0}
  async resume(){this.state='running'}
  async suspend(){this.state='suspended'}
- createBuffer(count,n,rate){
-  assert.equal(count,1);assert.equal(rate,this.sampleRate)
-  const a=new Float32Array(n);buffers.push(a)
-  return {getChannelData:()=>a}
- }
+ async decodeAudioData(name){return {name,duration:60}}
+ createGain(){return {gain:{},connect(){}}}
  createBufferSource(){
-  return {connect(){},start(){calls.push(this)},stop(){this.stopped=true},disconnect(){this.disconnected=true}}
+  return {connect(){},start(_,at,duration){this.range=[at,duration];calls.push(this)},stop(){this.stopped=true},disconnect(){this.disconnected=true}}
  }
 }
+globalThis.OfflineAudioContext=TestAudio
 globalThis.window={AudioContext:TestAudio}
-const dodge=accent=>fx('clear',{k:0},accent)
+globalThis.fetch=async url=>({ok:true,arrayBuffer:async()=>url.pathname.split('/').at(-1)})
+await fx('prepare')
+const dodge=(accent,n=accent?5:1)=>fx('clear',{id:n-1},accent)
 dodge(false);unlock(false);dodge(true);assert.equal(calls.length,0)
 unlock(true)
 for(let i=1;i<=264;i++){
- const previous=calls.length
- dodge(i%5===0)
+ const previous=calls.length,n=(i-1)%66+1
+ dodge(n%5===0,n)
  assert.equal(calls.length,previous+1)
  const a=calls.at(-1)
- assert.equal(a.buffer.getChannelData(0),buffers[i%5===0?2:1])
+ assert.equal(a.buffer.name,'honours.mp3')
+ assert.deepEqual(a.range,cues['clear'+(n%10===0?n:n%5===0?5:1)].slice(1))
+ assert.equal(a.buffer,calls[0].buffer)
  a.onended()
 }
-assert.equal(buffers.length,3)
-const normal=buffers[1],fifth=buffers[2]
-for(const [i,samples] of [normal,fifth].entries()){
- assert(samples.every(Number.isFinite))
- assert(Math.abs(samples[0])+Math.abs(samples.at(-1))<1e-7)
- assert.equal(samples.length,Math.ceil(48000*(i?.37:.236)))
- let peak=0
- for(const v of samples)peak=Math.max(peak,Math.abs(v))
- assert(peak>.1&&peak<.2)
- for(const when of i?[0,.056,.138]:[0,.056]){
-  const start=Math.round(when*48000)
-  assert(Math.max(...samples.slice(start,start+720))>.055)
- }
-}
-assert.deepEqual(normal.slice(0,6400),fifth.slice(0,6400))
 dodge(true);unlock(false);assert(calls.at(-1).stopped&&calls.at(-1).disconnected)
 dodge(false);assert.equal(calls.length,265)
 unlock(true);dodge(false);quiet();dodge(true)
 assert.equal(calls.length,266)
-assert.equal(buffers.length,3)
 unlock(true);device.state='interrupted';dodge(true);assert.equal(calls.length,266)
 unlock(true);dodge(true);assert.equal(calls.length,267)
 quiet();assert(calls.at(-1).stopped)
@@ -76,4 +63,4 @@ assert.equal(art.size,13)
 for(const [n,expected] of [[5,'見事'],[10,'天晴れ'],[30,'百戦錬磨'],[50,'無双'],[65,'天下一']])
  assert.equal(praise(n),expected)
 for(const n of [-5,2.5,265,NaN])assert.equal(brush(n),'')
-console.log({labels:labels.size,tones:2,mute:true,pause:true,contextRecovery:true})
+console.log({labels:labels.size,tones:8,mute:true,pause:true,contextRecovery:true})
