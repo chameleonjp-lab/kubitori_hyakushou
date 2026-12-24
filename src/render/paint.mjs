@@ -444,7 +444,11 @@ export function theater(canvas,imgs){
     const glint=live?0xffdfa3:0x535e65
     if(k===3)obj.children[0].material.emissive.setHex(glint)
     else silver.emissive.setHex(glint)
-   }else o.pose({...a,time:start?time-openingLength:t,lean:(a.advance||0)*.21})
+   }else{
+    // Keep ordinary individual walking on the same presentation clock as
+    // the distant batches. No world transform or simulation state changes.
+    o.pose({...a,phase:walkingPhase(a,r,remainder),time:start?time-openingLength:t,lean:(a.advance||0)*.21})
+   }
    if(dis<6.3)soles(o)
    if(a.recoil>.28)dust(a.x,o.position.y+.105,-a.d,.37)
   }
