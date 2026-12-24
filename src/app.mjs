@@ -12,7 +12,7 @@ import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs'
 import {entryTime,entryView} from './core/entry.mjs'
 import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs'
 import {openingRecord,runRecord,stallNote} from './core/frames.mjs'
-import {theater} from './render/paint.mjs?v=v142a'
+import {theater} from './render/paint.mjs?v=walk1'
 const countStart=setupStarts(window),camp=checkpoint()
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let playedMoves=0
@@ -331,7 +331,8 @@ function paint(){
  if(mode==='entry')$('#gate').hidden=paused
  // At first launch the visible canvas already contains the formation at
  // time zero. Uncover that frame without queuing the same costly pass twice.
- if(!(backdropReady&&mode==='opening'&&t===0))stage.draw(t,fall?defeatView(r,fall):r.entered?entryView(r,entry):r,null,'play',mode==='opening',mode==='run'&&hints)
+ const poseFraction=mode==='run'&&!paused?Math.min(dt,Math.max(0,acc)):0
+ if(!(backdropReady&&mode==='opening'&&t===0))stage.draw(t,fall?defeatView(r,fall):r.entered?entryView(r,entry):r,null,'play',mode==='opening',mode==='run'&&hints,poseFraction)
  backdropReady=false
  previewNext()
  const [where,distance,meter,game,controls,evades]=hud
