@@ -2,15 +2,15 @@ import {activeRange} from './upload.mjs'
 import {attackRanges} from './ranges.mjs'
 import {barrage} from './barrage.mjs'
 import {volley,laneAt} from '../core/front.mjs'
-import {fieldMaterials,lacquer} from './lighting.mjs'
+import {fieldMaterials,lacquer} from './lighting.mjs?v=walk1'
 import {mobilize,openingLength,charge} from './opening.mjs'
 import * as T from '../../vendor/three/three.mjs'
 import {farmer} from '../models/farmer.mjs'
-import {warrior} from '../models/warrior.mjs'
+import {warrior} from '../models/warrior.mjs?v=v142a'
 import {horse} from '../models/horse.mjs'
 import {katana} from '../models/hands.mjs'
 import {sockets,fieldBlade} from '../models/sword.mjs'
-import {earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs'
+import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs'
 import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs'
 
 const {PI,sin,cos,abs,hypot}=Math
@@ -26,11 +26,10 @@ function shadeMap(){
  return tex
 }
 // A shared pose library for distant regiments. Each instance has real depth and an independent phase.
-function battalion(scene){
+export function battalion(scene){
  const lib=[],midpoints=[]
  const sampleVector=new T.Vector3(),sampleNormal=new T.Matrix3()
- // The half phase is another sample of the same ordinary presentation,
- // not a change to the authored pose, actor, or its gameplay state.
+ // Sample half a stride interval with the same rig and weapon.
  function ordinaryMidpoint(actor,phase,weapon){
   actor.pose({time:0,phase,step:.94,advance:1,charge:1,lean:.21,weapon,strike:.04});actor.updateMatrixWorld()
   const p=[],n=[]
@@ -67,7 +66,7 @@ function battalion(scene){
  // at the cut to articulated joints. Keep both ends of the bow draw in one batch.
  const kinds=3,cycle=8,march=kinds*cycle,bow=march*2,wait=bow+2,perSide=wait+kinds
  for(let team=0;team<2;team++){
-  const soldier=warrior({team,detail:0}),archer=warrior({team,detail:0,peasant:true})
+  const soldier=warrior({team,crowd:true,detail:0}),archer=warrior({team,crowd:true,detail:0,peasant:true})
   for(let j=0;j<perSide;j++){
    const type=j>=wait?j-wait:Math.floor(j%march/cycle)
    const actor=type===2||(j>=bow&&j<wait)?archer:soldier
@@ -101,8 +100,8 @@ function battalion(scene){
    if(j>=march&&j<bow)midpoints[lib.length-1]=ordinaryMidpoint(actor,phase+PI/cycle,weapon)
   }
  }
- // Share the adjacent pose buffers. The GPU needs just one interpolant
- // per soldier, including the bowstring and its drawing hand.
+ // Share adjacent poses. Marching instances carry a second weight
+ // for blending out of the ready stance.
  for(let i=0;i<lib.length;i++){
   const pose=i%perSide,mesh=lib[i],geo=mesh.geometry
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -157,6 +156,16 @@ function battalion(scene){
   }
  }
 }
+// Keep the fixed simulation and all world transforms untouched. In the
+// ordinary formation the display phase is linear in the source clock.
+// Use its fractional render time only for the shared walking visuals.
+export function walkingPhase(a,r,remainder){
+  if(!remainder||!(a.advance>.08)||!(a.charge>.3)||
+   a.archer||a.edge||a.finisher||a.incoming||a.rear||!(a.strike<=.041)||a.block||a.recoil||
+   !Number.isSafeInteger(a.id)||!Number.isFinite(a.phase)||!r.squads?.includes(a))return a.phase
+  const u=clamp((a.advance-.08)/.08)
+  return a.phase+u*u*(3-2*u)*remainder*(6.9+.79*sin(a.id*1.61))
+}
 export function theater(canvas,imgs){
  const gpu=new T.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'high-performance',preserveDrawingBuffer:false})
  gpu.shadowMap.enabled=true;gpu.shadowMap.type=T.PCFShadowMap
@@ -205,12 +214,11 @@ export function theater(canvas,imgs){
   return {actor,side,x,d}
  })
  const fighters=new Map()
- function next(team,peasant,detail,individualWardrobe=false){
-  individualWardrobe=!!individualWardrobe&&detail===0
-  let key=team+':'+!!peasant+':'+detail+':'+individualWardrobe
+ function next(team,peasant,detail){
+  let key=team+':'+!!peasant+':'+detail
   if(!fighters.has(key))fighters.set(key,[])
   let pool=fighters.get(key),o=pool.find(o=>!o.visible)
-  if(!o){o=warrior({team,peasant,detail,distantCollar:individualWardrobe&&peasant,rearStraps:individualWardrobe&&peasant,individualShinwrap:individualWardrobe&&peasant,individualSode:individualWardrobe&&!peasant,individualCuirass:individualWardrobe&&!peasant,individualForecloth:individualWardrobe&&!peasant,individualHelmet:individualWardrobe&&!peasant,individualWaistPanels:individualWardrobe&&!peasant,individualFarmerWaistKnot:individualWardrobe&&peasant});pool.push(o);front.add(o);const q=fieldMaterials(o);quality.push(q);q(lo)}
+  if(!o){o=warrior({team,peasant,detail});pool.push(o);front.add(o);const q=fieldMaterials(o);quality.push(q);q(lo)}
   o.visible=true;return o
  }
  const silver=new T.MeshStandardMaterial({color:0xf0f7fe,metalness:.19,roughness:.18,emissive:0x494546})
@@ -246,17 +254,7 @@ export function theater(canvas,imgs){
  const sceneUnits=[],sorted=[],slots=[]
  const compare=(a,b)=>a.dis-b.dis
  function battle(r,time,start,poseFraction=0){
-  const remainder=Number.isFinite(poseFraction)?clamp(poseFraction,0,1/120):0
-  // Keep the fixed simulation and all world transforms untouched. In the
-  // ordinary formation the display phase is linear in the source clock.
-  // Use its fractional render time only for the shared walking visuals.
-  const ordinaryPhase=a=>{
-   if(start||!remainder||!(a.advance>.08)||!(a.charge>.3)||
-    a.archer||a.edge||a.finisher||a.incoming||a.rear||!(a.strike<=.041)||a.block||a.recoil||
-    !Number.isSafeInteger(a.id)||!Number.isFinite(a.phase)||!r.squads?.includes(a))return a.phase
-   const u=clamp((a.advance-.08)/.08)
-   return a.phase+u*u*(3-2*u)*remainder*(6.9+.79*sin(a.id*1.61))
-  }
+  const remainder=!start&&Number.isFinite(poseFraction)?clamp(poseFraction,0,dt):0
   let {x,d,heading:q}=r,t=r.time,y=earth(x,d)
   const bank=clamp(q*.62,-.5,.5),sx=sin(bank),sz=cos(bank)
   const back=W<H?3.87:3.74,offset=W<H?.215:.47
@@ -427,9 +425,9 @@ export function theater(canvas,imgs){
     if(cameraRange>8.2){crowd.use(a);continue}
    }
    if(a.archer&&dis>(lo?5.2:7.4)){crowd.use(a);continue}
-   if(!a.finisher&&!a.archer&&(dis>15||!a.edge&&(dis>(lo?6:10.3)||n>=(lo?3:10)))){crowd.use(a,ordinaryPhase(a));continue}
+   if(!a.finisher&&!a.archer&&(dis>15||!a.edge&&(dis>(lo?6:10.3)||n>=(lo?3:10)))){crowd.use(a,walkingPhase(a,r,remainder));continue}
    const swordAttack=a.finisher||a.edge&&dis<(lo?3.8:5.7)
-   let o=next(a.team,a.peasant,swordAttack?2:!a.archer&&dis<(lo?5.15:7.8)?1:0,!a.archer);n++
+   let o=next(a.team,a.peasant,swordAttack?2:!a.archer&&dis<(lo?5.15:7.8)?1:0);n++
    o.position.set(a.x,earth(a.x,a.d),-a.d);o.rotation.y=a.yaw
    if(a.edge){
     const {k,base,tip,live}=a.edge,obj=a.rear?rearSword:k===3?(a.edge.second?crossSword:sword):(a.edge.second?crossLance:lance)
@@ -449,7 +447,7 @@ export function theater(canvas,imgs){
    }else{
     // Keep ordinary individual walking on the same presentation clock as
     // the distant batches. No world transform or simulation state changes.
-    o.pose({...a,phase:ordinaryPhase(a),time:start?time-openingLength:t,lean:(a.advance||0)*.21})
+    o.pose({...a,phase:walkingPhase(a,r,remainder),time:start?time-openingLength:t,lean:(a.advance||0)*.21})
    }
    if(dis<6.3)soles(o)
    if(a.recoil>.28)dust(a.x,o.position.y+.105,-a.d,.37)
@@ -533,6 +531,11 @@ export function theater(canvas,imgs){
   flock({d:130,cp:125,time:0},false)
   for(const pool of fighters.values())for(const actor of pool)actor.visible=false
   for(const peasant of [false,true]){
+   // The opening camera may cull the allied front row on a narrow
+   // screen. Bake both teams' lightweight clothing before the first charge.
+   const ally=next(1,peasant,0)
+   ally.position.set(0,0,-1)
+   ally.pose({time:0,weapon:peasant?'spear':'katana'})
    for(const detail of [0,1,2]){
     const reserve=detail===2?2:4
     for(let i=0;i<reserve;i++){
