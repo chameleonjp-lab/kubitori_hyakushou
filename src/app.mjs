@@ -2,8 +2,8 @@ import {checkpoint,checkpointKey,halfway} from './core/checkpoint.mjs'
 import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
-import {cues,description,openingLength,orderAt} from './render/opening.mjs'
-import {fx,quiet,unlock} from './audio/sound.mjs'
+import {description,openingLength,orderAt} from './render/opening.mjs'
+import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=se1'
 import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
 import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=camp1'
@@ -15,6 +15,7 @@ import {openingRecord,runRecord,stallNote} from './core/frames.mjs'
 import {theater} from './render/paint.mjs'
 const countStart=setupStarts(window),camp=checkpoint()
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
+let playedMoves=0
 let recording,runStats,fall,stage,backdropReady=false,hints=true,lastStall=null
 let frameBegin=null,renderBegin,frameEnd
 let mode='home',paused=false,r,t=0,acc=0,last=0,queue=[],held=new Set(),w,h,low=false
@@ -124,14 +125,15 @@ const milestone=$('#milestone'),passage=$('#passage')
 let shoutUntil=-1
 function signal(saved){
  const n=r.cp/sector
- if(!lang.shouts[n-1]||dangerRange(r)||markUntil>r.time)return
+ if(!lang.shouts[n-1])return
+ fx('signal',n)
+ if(dangerRange(r)||markUntil>r.time)return
  passage.dataset.stage=String(n)
  const caption=saved?' · '+campText(lang.locale).saved:''
  passage.innerHTML='<small>'+r.cp+' m'+caption+'</small><strong>'+lang.shouts[n-1]+'</strong>'
  passage.hidden=false
  passage.style.opacity='1'
  shoutUntil=r.time+1.18
- fx('signal',n)
 }
 let markUntil=-1
 function dismissMark(){
@@ -228,19 +230,20 @@ function start(saved=null){
  const retry=mode==='failed'||saved!==null
  if(!retry||!recording)recording=openingRecord()
  fall=null;entry=0;quiet(false)
- lastStall=null;runStats=runRecord();r=saved??runner();t=r.time
+ lastStall=null;runStats=runRecord();playedMoves=0;r=saved??runner();t=r.time
  lastMetre=lastCount=lastGauge=-1;previous=-1;preview.hidden=true
  $('#game').classList.remove('cleared','failed','falling','entering')
  $('#home').hidden=true;$('#overlay').hidden=true;field.hidden=$('#hud').hidden=false
  mode=retry?'run':'opening'
  countStart()
- reset();unlock(sound);fx('battle',retry?openingLength+r.time:0);paint()
+ reset();unlock(sound);fx('battle',retry?openingLength+r.time:0,r.next);paint()
 }
 function pausePanel(){
  dialog(lang.era,lang.pause,(mode==='opening'?description(t)+'<br>':'')+score(),[
  [lang.resume,()=>{if(document.hidden)return
  reset();paused=false;$('#overlay').hidden=true;unlock(sound);if(mode==='entry')fx('resumeFinish',entry)
- else if(mode==='opening'||mode==='run')fx('battle',mode==='opening'?t:openingLength+r.time)
+ else if(mode==='opening'||mode==='run')fx('battle',mode==='opening'?t:openingLength+r.time,r.next)
+ resumeAudio()
  if(mode==='entry'&&entry>=entryTime)tale.show(entry)
  paint()}],
  [sound?lang.mute:lang.unmute,()=>{toggle();quiet();pausePanel()}],
@@ -252,11 +255,14 @@ function pausePanel(){
 function pause(){
  if(mode==='failed'||mode==='done'){quiet();return}
  if(paused||!['run','opening','fall','entry'].includes(mode))return
- paused=true;reset();previewNext();quiet()
+ paused=true;reset();previewNext();pauseAudio()
  if(mode==='entry'){$('#tale').hidden=true;$('#gate').hidden=true}
  pausePanel()
 }
 function threat(){return sense(r)}
+function fallSound(name,side){
+ fx(name,side,fall.sword&&!fall.rear)
+}
 function finishFall(){
  mode='failed'
  $('#game').classList.remove('falling')
@@ -273,7 +279,6 @@ function finishFall(){
 }
 function update(){
  if(mode==='opening'){
-  cues(t+dt,t,fx)
   t+=dt
   if(t>=openingLength-1e-7){t=0;mode='run'}
   return
@@ -281,22 +286,28 @@ function update(){
  if(mode==='run'){
   const prior=r.cp
   step(r,battleEvent)
+  // Follow the actual pose change, including early and buffered inputs.
+  const moves=r.performances[0]+r.performances[1]+r.performances[2]
+  if(moves!==playedMoves){
+   playedMoves=moves
+   if(r.a>=0&&!r.hit)fx('move',r.a)
+  }
   if(!r.hit&&!r.entered&&r.cp>prior){
    const saved=r.cp===halfway&&camp.save(r)
    signal(saved)
   }
   const near=threat()
   if(Math.floor((r.time-dt)*4)!==Math.floor(r.time*4)&&r.a!==1&&r.a!==0)fx('step')
-  if(Math.floor((r.time-dt)*2)!==Math.floor(r.time*2))fx('field',{near})
-  if(!near&&Math.floor((r.time-dt)*1.21)!==Math.floor(r.time*1.21))fx('melee',Math.sin(r.time*2.8)*.91)
+  if(r.time>=6.32&&Math.floor((r.time-dt)*2)!==Math.floor(r.time*2))fx('field',{near})
+  if(r.time>=6.32&&!near&&Math.floor((r.time-dt)*1.21)!==Math.floor(r.time*1.21))fx('melee',Math.sin(r.time*2.8)*.91)
   if(r.mounts.some(h=>Math.abs(h.x-r.x)<10)&&Math.floor((r.time-dt)*7)!==Math.floor(r.time*7))fx('hoof',Math.min(.9,Math.max(-.9,(r.mounts[0].x-r.x)/7)))
   if(r.hit){
    mode='fall'
    queue=[];held.clear();dismissMark()
-   quiet(false)
+   endBattle(r.hit,r.focus)
    fall=defeat(r)
    $('#game').classList.add('falling')
-   advanceDefeat(fall,0,fx)
+   advanceDefeat(fall,0,fallSound)
   }else if(r.entered)enterCamp()
  }
  t+=dt
@@ -351,7 +362,7 @@ function paint(){
 }
 function handle(v){
  if(mode==='run'){
-  if(v.type==='down'){let a=r.a;press(r,v.a,v.id);if(a!==r.a||r.early?.id===v.id)fx('move')}
+  if(v.type==='down')press(r,v.a,v.id)
   if(v.type==='up')release(r,v.id)
  }
 }
@@ -371,7 +382,7 @@ function loop(now){
  }
  if(mode==='fall'){
   last=now
-  if(advanceDefeat(fall,Math.min(delta,.1),fx))finishFall()
+  if(advanceDefeat(fall,Math.min(delta,.1),fallSound))finishFall()
   paint();return
  }
  const entered=performance.now()
