@@ -12,12 +12,11 @@ export const volley=k=>k===6||k===13
 export const ranged=k=>volley(k)||k===2||k===7||k===11||k===5
 export const obstacle=k=>k===0||k===8||k===9
 export const closeCombat=k=>!ranged(k)&&!obstacle(k)
-// Seconds to the nominal crossing. A physical wind-up or projectile
-// starts well before the short visual prompt. Input does not depend on it.
-// Start all ranges on the same plane at a consistent approach time.
+// Seconds to crossing. Launch at the input cue, after the coloured preview.
+// Hiding the guide does not change this clock or the input window.
 const cueSeconds=[.63,.56,.75]
 export const cueLead=k=>cueSeconds[response[k]]
-// The extra warning is a visual lead-in. Keep established attack timings.
+// The warning gives the player a head start before an enemy commits.
 export const guideLead=k=>cueLead(k)+.2
 export const interval=k=>cueLead(k)-.16
 export const cueOpen=(k,eta)=>eta<=cueLead(k)&&eta>cueLead(k)-.25

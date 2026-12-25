@@ -1,5 +1,5 @@
 import {activeRange} from './upload.mjs'
-import {attackRanges} from './ranges.mjs'
+import {attackRanges} from './ranges.mjs?v=strike1'
 import {barrage} from './barrage.mjs'
 import {volley,laneAt} from '../core/front.mjs'
 import {fieldMaterials,lacquer} from './lighting.mjs?v=walk1'
@@ -10,7 +10,7 @@ import {warrior} from '../models/warrior.mjs?v=v142a'
 import {horse} from '../models/horse.mjs'
 import {katana} from '../models/hands.mjs'
 import {sockets,fieldBlade} from '../models/sword.mjs'
-import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs'
+import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=strike1'
 import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs'
 
 const {PI,sin,cos,abs,hypot}=Math
@@ -228,6 +228,8 @@ export function theater(canvas,imgs){
  mesh(lance,new T.ConeGeometry(.064,.34,6),silver,0,1.99)
  for(let i=0;i<5;i++)line(lance,V(0,1.65+i*.035),V(0,1.665+i*.035),.034,new T.MeshLambertMaterial({color:i%2?0xe1b369:0x992516}))
  const crossSword=katana(economy),crossLance=lance.clone()
+ // The second attacker starts slightly later, so the tips light independently.
+ crossLance.children[1].material=silver.clone()
  const rearSword=katana(economy);rearSword.name='追手の刀';front.add(rearSword)
  front.add(crossSword,crossLance)
  const range=attackRanges(front)
@@ -400,7 +402,7 @@ export function theater(canvas,imgs){
    const dx=a.x-x,dz=a.d-d
    if(dz<=-6||dz>reach||abs(dx)>=14+Math.max(0,dz)*.78)continue
    const dist2=dx*dx+dz*dz
-   if(dist2>reach*reach||!a.finisher&&!inView(a.x,a.d))continue
+   if(dist2>reach*reach||!a.finisher&&!inView(a.x,a.d,a.edge?.k===1?2.8:1.25))continue
    const slot=slots[sorted.length]??={unit:null,dis:0}
    slot.unit=a;slot.dis=Math.sqrt(dist2);sorted.push(slot)
   }
@@ -436,14 +438,15 @@ export function theater(canvas,imgs){
     obj.scale.y=len/(k===3?.81:2.14)
     let bladeFrame=null
     if(k===3){
-     obj.quaternion.copy(fieldBlade(axis,a.yaw,a.rear))
+     // The cutting edge travels towards the camera on both flanks.
+     obj.quaternion.copy(fieldBlade(axis,-a.yaw,a.rear))
      bladeFrame=new T.Quaternion().setFromAxisAngle(V(0,1),-a.yaw).multiply(obj.quaternion)
     }
     const grip=(k===3?sockets:[-.146,.14]).map(s=>pt.clone().addScaledVector(axis,s).sub(o.position).applyAxisAngle(V(0,1),-a.yaw))
     o.pose({...a,time:t,grip,weapon:'none',bladeFrame})
     const glint=live?0xffdfa3:0x535e65
     if(k===3)obj.children[0].material.emissive.setHex(glint)
-    else silver.emissive.setHex(glint)
+    else obj.children[1].material.emissive.setHex(glint)
    }else{
     // Keep ordinary individual walking on the same presentation clock as
     // the distant batches. No world transform or simulation state changes.
@@ -474,14 +477,14 @@ export function theater(canvas,imgs){
   for(let e of r.shots)if(e.arrows&&e.age<e.flight+1.17){
    for(let j=0;j<(volley(e.k)?6:3);j++){
     const a=e.arrows[Math.floor((j+.5)*e.arrows.length/(volley(e.k)?6:3))]
-    const u={team:0,x:a.fromX+e.side*Math.max(0,e.age-.43)*1.6,d:a.fromD,yaw:Math.atan2(a.x-a.fromX,a.fromD-a.d),archer:true,phase:t*5,strike:e.age<.25?1:0}
+    const u={team:0,x:a.fromX+e.side*Math.max(0,e.age-.43)*1.6,d:a.fromD,yaw:Math.atan2(a.x-a.fromX,a.fromD-a.d),archer:true,phase:t*5,strike:e.age<0?0:clamp(e.age/.08)}
     if(inView(u.x,u.d))crowd.use(u)
    }
   }
   crowd.flush()
   for(let e of r.shots){
    let {x,d,age:u}=e,Y=earth(x,d)
-   if(e.k===2){
+   if(e.k===2&&u>=0){
     blast.visible=u<e.flight;let l=clamp(u/e.flight)
     blast.position.set(mix(e.from.x,x,l),mix(earth(e.from.x,e.from.d)+.86,Y+.19,l)+13*l*(1-l),-mix(e.from.d,d,l))
     for(let j=0;j<15;j++){
@@ -540,13 +543,15 @@ export function theater(canvas,imgs){
     const reserve=detail===2?2:4
     for(let i=0;i<reserve;i++){
      const actor=next(0,peasant,detail)
-     actor.visible=detail===2?i===0:i<3
+     actor.visible=detail===2||i<3
      actor.position.set(0,0,-1)
      actor.pose({time:0,weapon:i===1?'katana':i===2?'bow':'spear'})
     }
    }
   }
-  mount.visible=sword.visible=lance.visible=true
+  // The two sides have independent blade materials. Submit both under
+  // the title, including the second attacker's first metal highlight.
+  mount.visible=sword.visible=crossSword.visible=lance.visible=crossLance.visible=true
   mount.position.set(0,0,-2)
   mount.pose(0,0,0,0,earth)
   // Each streaming tile has its own cloth geometry. Upload it with the

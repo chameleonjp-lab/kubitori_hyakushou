@@ -1,5 +1,5 @@
 import {startAt} from './front.mjs'
-import {dt,runner} from './sim.mjs'
+import {dt,runner} from './sim.mjs?v=strike1'
 
 export const halfway=500
 export const checkpointKey='sekigahara/checkpoint-1000-500-v1'

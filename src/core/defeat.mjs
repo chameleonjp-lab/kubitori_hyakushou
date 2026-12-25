@@ -1,6 +1,6 @@
 // A defeat is a presentation of an already decided hit. Never step the
 // course, rescore a hazard, or edit a checkpoint while playing this shot.
-import {body,clamp,earth,mix,motion,pointDist,sweepAt} from './sim.mjs'
+import {body,clamp,earth,mix,motion,edgeContact,followWeapon} from './sim.mjs?v=strike1'
 import {obstacle,horseSlope} from './front.mjs'
 const {abs,atan2,sin,cos,hypot,sign,max,min}=Math
 const ease=x=>clamp(x)**2*(3-2*clamp(x))
@@ -9,8 +9,7 @@ function contactMan(r){
  if(r.hit.rear)return r.rear
  if(r.hit.wrong||!r.attacker)return null
  const parts=body(r)
- return [r.attacker,r.pincer].find(a=>a?.edge.live&&parts.some(([p,rad])=>
-  pointDist(p,a.edge.base,a.edge.tip)<rad+.047))
+ return [r.attacker,r.pincer].find(a=>edgeContact(a?.edge,parts))
 }
 function nearby(r){
  // Prefer the closest unobstructed enemy on either shoulder. Archers
@@ -54,9 +53,7 @@ function followThrough(r,a,t){
   const tip=[x+.81*sin(a.yaw)*cos(pitch),base[1]+.81*sin(pitch),d-.81*cos(a.yaw)*cos(pitch)]
   return {...a,phase:a.phase+t,edge:{...edge,base,tip,live:t<.055}}
  }
- const pass=mix(a.cut,1,1-(1-clamp(t/.23))**2)
- const arc=sweepAt(r.focus,edge.second,pass)
- return {...a,cut:pass,phase:a.phase+t,edge:{...arc,live:t<.055,second:edge.second}}
+ return followWeapon(r,a,t)
 }
 function closeIn(r,f,t){
  const {a,age,wind,side,sword}=f
@@ -90,7 +87,7 @@ export function defeatView(r,f){
   return {...a,phase:a.phase+elapsed*4.4,strike:a.strike*(1-ease(elapsed/.45))}
  })
  const shots=r.shots.map(s=>({...s,age:s.age+elapsed}))
- const mounts=shots.filter(s=>s.k===7).map(s=>{
+ const mounts=shots.filter(s=>s.k===7&&s.age>=0).map(s=>{
   const l=(s.age-s.flight)*9.4
   return {x:s.x+s.side*l,d:s.d+l*horseSlope,yaw:s.side*(Math.PI/2+.159),v:9.52}
  })

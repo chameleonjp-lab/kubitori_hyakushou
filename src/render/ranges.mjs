@@ -3,7 +3,7 @@ import {activeRange} from './upload.mjs'
 // Only the footprint of the current threat is retained, including on retries.
 import * as T from '../../vendor/three/three.mjs'
 import {controlColors,blastRadius,horseSlope,horseHalfWidth,horseHalfLength,lowHeight,highHeight,attackHeight,barrierDepth,obstacle,volley,timber as profileSpec} from '../core/front.mjs'
-import {earth,dangerRange,paired,sweepAt,arrowPose,mix,clamp} from '../core/sim.mjs'
+import {earth,dangerRange,paired,sweepAt,arrowPose,mix,clamp} from '../core/sim.mjs?v=strike1'
 const {sin,cos,PI,abs,hypot}=Math,tau=2*PI
 const floor=(x,d,h=.066)=>[x,earth(x,d)+h,d]
 const lerp=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)]
@@ -89,8 +89,8 @@ export function attackRanges(scene){
   vertex(a,paint,0);vertex(left,paint,alpha);vertex(right,paint,alpha)
   vertex(b,paint,alpha);vertex(left,paint,alpha);vertex(right,paint,alpha)
  }
- // The shaft or guard is a pivot, not an outline to trace. Grade the sweep
- // from the pivot to a separate bright cutting edge along the tip's path.
+ // Both hands and the tip travel during the lunge. Connect successive
+ // pairs of endpoints so the preview follows the moving grip on each flank.
  function sweep(e,second){
   const low=e.k===4,blade=e.k===3||e.k===12,thrust=e.k===1
   const steps=blade?28:thrust?12:20
@@ -99,12 +99,11 @@ export function attackRanges(scene){
   for(let j=1;j<=steps;j++){
    const s=path[j-1],t=path[j],u=(j-.5)/steps
    const weight=Math.pow(sin(u*PI),.61)
-   const at=(tip,r)=>lerp(s.base,tip,r)
-   const a=s.tip,b=t.tip,c=at(b,.83),d=at(a,.83)
-   vertex(s.base,ink.body,.035);vertex(c,ink.edge,(thrust?.23:.46)*weight);vertex(d,ink.edge,(thrust?.23:.46)*weight)
+   const a=s.tip,b=t.tip,c=lerp(t.base,b,.83),d=lerp(s.base,a,.83)
+   strip(s.base,t.base,c,d,ink.body,.035,ink.edge,(thrust?.23:.46)*weight)
    strip(d,c,b,a,ink.edge,.38*weight,ink.edge,.93*weight)
    line(a,b,(blade?.078:.062)*(.33+.67*weight))
-   if(!thrust&&u>.13&&u<.73)line(at(a,.875),at(b,.875),.023*weight,light)
+   if(!thrust&&u>.13&&u<.73)line(lerp(s.base,a,.875),lerp(t.base,b,.875),.023*weight,light)
    if(low){
     strip(a,b,floor(b[0],b[2]),floor(a[0],a[2]),ink.body,.48*weight,ink.body,0)
    }
@@ -119,7 +118,7 @@ export function attackRanges(scene){
    line(base,tip,.054)
   }
   if(thrust){
-   const {base,tip}=path[steps/2]
+   const {base}=path[0],{tip}=path[steps*2/3]
    // Enlarge the profile towards the point; the shaft stays thin.
    const neck=lerp(base,tip,.76)
    dart(base,tip,.139,ink.edge,.91)
@@ -132,11 +131,11 @@ export function attackRanges(scene){
  function edgeLight(path,a,e,f){
   // Before contact the glint moves down the weapon. On release it stays
   // on the simulated blade, including the offset of a flanking attacker.
-  const u=clamp(1-f),s=a?.edge??path[0],lift=.039
-  const end=clamp(.2+1.15*u),start=clamp(end-(e.k===3||e.k===12?.47:.25))
-  const pt=t=>up(lerp(s.base,s.tip,t),lift)
-  line(pt(0),pt(1),.032)
-  line(pt(start),pt(end),.025,light)
+  const u=clamp(1-f),s=a?.edge??path[0]
+  const pt=t=>up(lerp(s.base,s.tip,t),.039)
+  // A short moving reflection leaves the real steel visible at impact.
+  const end=clamp(.27+1.15*u)
+  line(pt(end-(e.k===3||e.k===12?.24:.13)),pt(end),.027,light)
  }
  // Preserve the gaps between all nine shafts. The last part of each
  // trajectory is sampled from the same function that drives contact.
@@ -363,7 +362,7 @@ export function attackRanges(scene){
    edgeLight(cache.primary,r.attacker,e,f)
    if(cache.partner)edgeLight(cache.partner,r.pincer,e,f)
   }
-  fill.material.opacity=.88+.12*(1-f)
+  fill.material.opacity=cache.primary?.90*clamp(f*3,.18,1):.88+.12*(1-f)
   if(changed||rim.count>savedLines)activeRange(rim.instanceMatrix,rim.count)
   if(changed||light.count>savedLight)activeRange(light.instanceMatrix,light.count)
  }

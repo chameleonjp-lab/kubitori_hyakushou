@@ -191,6 +191,12 @@ function formation(r){
   u.x=X
   const passing=smooth((1.4-gap)/2.45)
   u.yaw=mix(atan2(x-X,Math.max(1,u.d-d))*.8+u.side*.32*(1-close),side*.43,passing)
+  // Fighters passing the runner engage the flanks. A bystander's
+  // spear should never mimic a second, unannounced thrust at his chest.
+  if(!u.archer&&gap<5&&abs(X-x)<2.6){
+   const clear=smooth((5-gap)/3)*smooth((2.6-abs(X-x))/1.3)
+   u.yaw=mix(u.yaw,side*.52,clear)
+  }
   u.phase=seed+t*(u.archer?2.8:6.9+.79*sin(seed*1.61))
   u.charge=1-smooth((5-gap)/4);u.advance=u.archer?0:close
   u.step=u.archer?0:.27+close*.62
@@ -234,11 +240,14 @@ function steering(r){
 }
 function issue(r,a,fx){
  const x=r.x+clamp(r.heading*.86,-.27,.27),k=a.k
- const e={...a,x,age:0,aim:0,from:{x:x+a.side*(k===11?3:8),d:a.d+(k===5?3:10)},danger:false}
- // A roll carries the farmer past a low shot sooner than a running
- // stride. At launch fix the next projectile's duration to the actual
- // distance left. Never retarget it after the player reacts.
- if(ranged(k))e.flight=Math.min(a.flight,Math.max(1,(a.d-r.d)/speed))
+ const e={...a,x,age:0,released:false,from:{x:x+a.side*(k===11?3:8),d:a.d+(k===5?3:10)},danger:false}
+ // A negative age is the warning period. Keep the original crossing
+ // time while launching the shot only after the guide's 200 ms lead-in.
+ if(ranged(k)){
+  const crossing=Math.min(a.flight,Math.max(1,(a.d-r.d)/speed))
+  e.flight=cueLead(k)
+  e.age=e.flight-crossing
+ }
  if(volley(k)||k===5||k===11)e.arrows=flight(e)
  r.focus=e
  if(ranged(k))r.shots.push(e)
@@ -246,30 +255,56 @@ function issue(r,a,fx){
 }
 export const paired=e=>closeCombat(e.k)&&(e.k===12||e.k===10||e.id%3===1||e.region>=6)
 const opposite=e=>({...e,side:-e.side,d:e.d+.37})
-// Preview both ends of the very same weapon at any point in its live arc.
+// The guide samples this same motion on the contact plane. The fighter
+// stays in guard during the extra 200 ms, then takes two steps over 90 cm.
+// Don't use wall time here: a roll or retreat changes the closing speed.
+const arcLead=.21,arcEnd=.18
+const sword=k=>k===3||k===12
+const bearing=k=>sword(k)?PI/2:k===1?.78:.93
+const reach=k=>sword(k)?1.10:k===1?2.41:2.32
 export function sweepAt(e,second,phase){
  const strike=second?opposite(e):e
- return weapon({time:0,d:strike.d},strike,phase).edge
+ return weapon(strike,arcLead-phase*(arcLead+arcEnd),0).edge
 }
-function weapon(r,e,sample){
+function weapon(e,eta,time){
  const {side:s,k,d,x,seed}=e
- const gap=d-r.d
- const slash=k===3||k===12,sweep=k===10
- // Finish the wind-up before the range appears, including the second
- // attacker. The swing itself rotates in a level plane.
- const power=smooth((speed*guideLead(k)+.37+3.15-gap)/3.15)
- const pass=sample??smooth((.7-gap)/1.65)
- const reach=slash?1.08:1.83
- const yaw=-s*PI/2
- const aim=yaw+s*(.5-pass)*(slash?1.55:sweep?.84:.34)
- const y=attackHeight(k)
- const pitch=(1-power)*(slash?1.11:.49)
- const a={team:0,cut:pass,gather:power*smooth((gap-.7)/3.3),lowStrike:k===4,x:x+s*(reach+.9*(1-power)),d,phase:r.time*7+seed,step:.63*(1-power),yaw,strike:power,block:0,peasant:k===1||k===4,weapon:'none'}
- const length=slash?.81:2.14,baseX=a.x-s*(slash?.595:.47)
- const base=[baseX,earth(x,d)+y+(1-power)*.31,d]
- const tip=[baseX+sin(aim)*length*cos(pitch),base[1]+sin(pitch)*length,d-cos(aim)*length*cos(pitch)]
- a.edge={k:slash?3:1,base,tip,wind:power,live:gap<1.35&&gap> -1.12}
- return a
+ const slash=sword(k),thrust=k===1,low=k===4
+ const load=smooth((guideLead(k)-eta)/(guideLead(k)-cueLead(k)))
+ const approach=smooth((cueLead(k)-eta)/(cueLead(k)-arcLead))
+ const cut=clamp((arcLead-eta)/(arcLead+arcEnd))
+ const drive=smooth((.24-eta)/.28)
+ const power=.45*approach+.55*drive
+ const wind=load*(1-approach)
+ // Close on a diagonal for a point-first thrust. For a sweep the
+ // point starts upfield and travels back towards the oncoming farmer.
+ const yaw=-s*bearing(k)
+ const range=reach(k)+.90*(1-power)
+ const X=x-sin(yaw)*range,D=d+cos(yaw)*range
+ const span=slash?(k===12?1.57:2.05):low?1.11:1.32
+ const aim=yaw+s*(thrust?-.27*(1-approach):span*(smooth(cut)-.5))
+ const level=earth(x,d)+attackHeight(k)
+ const pitch=(1-approach)*((slash?(k===12?1.20:.77):low?.35:.48)+.16*wind)
+ const extend=thrust?smooth((.19-eta)/.215)-.82*smooth((-.04-eta)/.14):drive
+ const hands=mix(slash?.36:.25,slash?.59:thrust?.58:.49,extend)-.052*wind
+ const base=[X+sin(yaw)*hands,mix(earth(X,D)+(slash?1.31:1.04)+.12*wind,level,approach),D-cos(yaw)*hands]
+ const length=slash?.81:2.14
+ const tip=[base[0]+sin(aim)*length*cos(pitch),base[1]+sin(pitch)*length,base[2]-cos(aim)*length*cos(pitch)]
+ const live=eta<=arcLead&&eta>-(thrust?.04:arcEnd)
+ // Only the blade, or the last 32 cm of steel on the spear, can hit.
+ const heel=slash?base:base.map((p,i)=>mix(tip[i],p,.32/length))
+ return {team:0,cut,gather:wind+.52*approach*(1-drive),lowStrike:low,x:X,d:D,
+  phase:time*7+seed,step:0,yaw,strike:power,block:0,peasant:thrust||low,weapon:'none',
+  edge:{k:slash?3:1,base,tip,heel,wind:power,live}}
+}
+export function followWeapon(r,a,seconds){
+ const e=r.focus
+ const strike=a.edge.second?opposite(e):e
+ const eta=(strike.d-r.d)/speed-seconds
+ const next=weapon(strike,eta,0)
+ next.phase=a.phase+seconds
+ next.edge.second=a.edge.second
+ next.edge.live=a.edge.live&&seconds<.055
+ return next
 }
 // An enemy closes from behind the right shoulder and cuts down towards
 // the farmer's back. Use the same blade length and hand sockets as in front.
@@ -300,11 +335,12 @@ export function frame(r){
   const a=plan[n]
   if(!a||a.d>r.d+39)break
   if(a.id===e?.id||!closeCombat(a.k))continue
-  const far=a.d-r.d,s=a.side,blade=a.k===3||a.k===12
-  const lunge=smooth((far-10)/14),lateral=(blade?1.98:2.73)+lunge*2.45
+  const far=a.d-r.d,s=a.side,blade=sword(a.k),angle=bearing(a.k),guard=reach(a.k)+.9
+  const lunge=smooth((far-10.45)/14),lateral=sin(angle)*guard+lunge*2.45
+  const depth=cos(angle)*guard+.8*lunge
   for(let j=0;j<=(paired(a)?1:0);j++){
    const flank=j?-s:s
-   r.units.push({x:r.x*(1-lunge)+clamp(r.heading*.72,-.19,.19)+flank*lateral,d:a.d+.8*lunge+.37*j,team:0,incoming:true,weapon:blade?'katana':'spear',phase:r.time*7+a.seed,step:.59,advance:.58,charge:1,yaw:-flank*PI*(.5-.32*lunge),peasant:a.k===1||a.k===4,strike:.015,block:0,recoil:0})
+   r.units.push({x:r.x*(1-lunge)+clamp(r.heading*.72,-.19,.19)+flank*lateral,d:a.d+depth+.37*j,team:0,incoming:true,weapon:blade?'katana':'spear',phase:r.time*7+a.seed,step:.59,advance:.58,charge:1,yaw:-flank*mix(angle,.18*PI,lunge),peasant:a.k===1||a.k===4,strike:.015,block:0,recoil:0})
   }
  }
  if(r.passed){
@@ -322,9 +358,9 @@ export function frame(r){
  if(e&&closeCombat(e.k)){
   // Before the commitment the attacker adjusts to the passing farmer.
   if(e.d-r.d>Math.max(3.7,speed*guideLead(e.k)))e.x=r.x+clamp(r.heading*.72,-.19,.19)
-  r.attacker=weapon(r,e);r.units.push(r.attacker)
+  r.attacker=weapon(e,timeToCrossing(r,e),r.time);r.units.push(r.attacker)
   if(paired(e)){
-   const wing=weapon(r,opposite(e))
+   const wing=weapon(opposite(e),timeToCrossing(r,e)+.37/speed,r.time)
    wing.edge.second=true;r.pincer=wing;r.units.push(wing)
   }
  }
@@ -332,7 +368,7 @@ export function frame(r){
  if(r.rear)r.units.push(r.rear)
  r.mounts.length=0
  for(const shot of r.shots){
-  if(shot.k!==7)continue
+  if(shot.k!==7||shot.age<0)continue
   const l=(shot.age-shot.flight)*9.4
   r.mounts.push({x:shot.x+shot.side*l,d:shot.d+l*horseSlope,yaw:shot.side*PI/2+shot.side*.159,v:9.52})
  }
@@ -374,6 +410,9 @@ export function arrowPose(a,age,out){
  return true
 }
 const coords=new Float64Array(6)
+export function edgeContact(edge,parts){
+ return !!edge?.live&&parts.some(([p,rad])=>pointDist(p,edge.heel,edge.tip)<rad+.047)
+}
 function contact(r,e){
  const {k,d,x,age,flight}=e,delta=d-r.d,eta=flight-age
  if(obstacle(k)){
@@ -384,7 +423,8 @@ function contact(r,e){
  if(closeCombat(k)){
   const a=r.attacker.edge,b=r.pincer?.edge
   if(!a.live&&!b?.live)return false
-  return body(r).some(([p,rad])=>(a.live&&pointDist(p,a.base,a.tip)<rad+.047)||(b?.live&&pointDist(p,b.base,b.tip)<rad+.047))
+  const parts=body(r)
+  return edgeContact(a,parts)||edgeContact(b,parts)
  }
  if(k===2)return eta<=0&&eta>-.29&&hypot(x-r.x,delta)<blastRadius
  if(k===7){
@@ -478,9 +518,12 @@ export function step(r,fx=()=>{}){
  }
  const e=r.focus
  if(e){
-  // Do not award a point for time passing, a flank moving away, or an
-  // early button press. Observe the evasive pose during this threat.
   const eta=timeToCrossing(r,e)
+  if(!e.released&&!obstacle(e.k)&&(ranged(e.k)?e.age>=0:eta<=cueLead(e.k))){
+   e.released=true
+   fx('launch',e)
+  }
+  // Count only an actual evasive pose during this threat.
   if(a===response[e.k]&&eta<=.42&&eta>=-.08){
    if((a===0&&r.t>.075&&r.t<.68)||(a===1&&motion(r).jump>.27)||
       (a===2&&e.d-r.d>2.25&&r.t>.14))e.evaded=true
