@@ -1,18 +1,18 @@
-import {checkpoint,checkpointKey,halfway} from './core/checkpoint.mjs'
+import {checkpoint,checkpointKey,halfway} from './core/checkpoint.mjs?v=strike1'
 import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
 import {description,openingLength,orderAt} from './render/opening.mjs'
-import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=se1'
-import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs'
+import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=strike1'
+import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs?v=strike1'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
 import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=camp1'
 import {brush,rankBrush,clearBrush} from './ui/brush.mjs'
 import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs'
 import {entryTime,entryView} from './core/entry.mjs'
-import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs'
+import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs?v=strike1'
 import {openingRecord,runRecord,stallNote} from './core/frames.mjs'
-import {theater} from './render/paint.mjs?v=walk1'
+import {theater} from './render/paint.mjs?v=strike1'
 const countStart=setupStarts(window),camp=checkpoint()
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let playedMoves=0
@@ -478,7 +478,7 @@ try{
  // Build the warning mesh, volley and arrow trails on an isolated runner.
  // Nothing from this instance can advance the game or trigger sound/input.
  const volley=runner()
- for(let i=0;i<2/dt&&!dangerRange(volley);i++)step(volley)
+ for(let i=0;i<2/dt&&!volley.focus?.released;i++)step(volley)
  const viewport=[w,h]
  async function prime(){
   stage.draw(volley.time,volley,null)

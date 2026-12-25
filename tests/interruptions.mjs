@@ -40,14 +40,19 @@ const block=name=>{
 }
 const bank=block('clash'),prepared=fx('prepare')
 unlock(true)
-fx('warn',{side:1,k:6,flight:1.55})
+fx('warn',{side:1,k:6,flight:.75})
+fx('launch',{side:1,k:6,flight:.75})
 quiet()
 bank()
 await prepared;await flush()
 assert.equal(started.length,0)
 assert.equal(reads.get('clash'),1)
 unlock(true)
-fx('warn',{side:1,k:6,flight:1.55})
+fx('warn',{side:1,k:13,flight:.75})
+assert.equal(started.length,1)
+assert.equal(started[0].offset,cues.warnShot[1])
+audio.currentTime=.20
+fx('launch',{side:1,k:13,flight:.75})
 assert.equal(started.length,2)
 audio.currentTime=.32
 pauseAudio()
@@ -55,12 +60,22 @@ assert(started.every(x=>x.source.stopped&&x.source.off))
 unlock(true);resumeAudio()
 assert.equal(started.length,4)
 assert.equal(started[2].offset,cues.warnShot[1]+.32)
-assert(Math.abs(started[3].when-.51)<.00001)
-assert.equal(started[3].offset,cues.attack6[1])
+assert(Math.abs(started[3].when-.47)<.00001)
+assert.equal(started[3].offset,cues.attack13[1])
 resumeAudio()
 assert.equal(started.length,4)
 pauseAudio();quiet(false);unlock(true);resumeAudio()
 assert.equal(started.length,4)
+for(const k of [1,2,3,4,5,6,7,10,11,12,13]){
+ const before=started.length,e={k,side:1,flight:.75}
+ fx('warn',e)
+ assert(!started.slice(before).some(v=>v.offset===cues['attack'+k][1]))
+ const ready=started.length
+ fx('launch',e)
+ assert.equal(started.length,ready+1)
+ assert.equal(started.at(-1).offset,cues['attack'+k][1])
+ quiet(false)
+}
 // Same-frame cannon hits, normal volleys and early arrow collisions.
 for(const [k,danger] of [[2,true],[6,true],[6,false],[13,false]]){
  const focus={id:8,k,danger,side:1}

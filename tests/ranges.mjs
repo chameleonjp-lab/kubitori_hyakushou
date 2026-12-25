@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import * as T from '../vendor/three/three.mjs'
 import {runner,step,press,release,earth,arrowPose,dt,timeToCrossing} from '../src/core/sim.mjs'
-import {attackHeight,guideLead,edge,total} from '../src/core/front.mjs'
+import {attackHeight,guideLead,cueLead,edge,total} from '../src/core/front.mjs'
 import {attackRanges} from '../src/render/ranges.mjs'
 const scene=new T.Scene(),draw=attackRanges(scene),group=scene.getObjectByName('攻撃範囲')
 const [rim,light,fill]=group.children
@@ -21,11 +21,19 @@ for(let tick=0;tick<100000&&!r.entered;tick++){
  if(group.visible){
   const h=heights[e.k]
   close(attackHeight(e.k),h)
-  // Both the main attacker and his partner must already have their
-  // weapons level on the very first visible frame, even on a slope.
+  // The preview is level while the weapon is still drawn back.
+  // Once live, each edge must be on its own preview's contact plane.
   for(const a of [r.attacker,r.pincer])if(a){
-   const {base,tip}=a.edge
-   close(base[1]-earth(e.x,a.d),h);close(tip[1],base[1]);bladeChecks++
+   const {base,tip,live,second}=a.edge
+   const plane=earth(e.x,e.d+(second?.37:0))+h
+   if(eta>cueLead(e.k)){
+    assert(!live&&a.strike===0)
+    assert(tip[1]>base[1])
+    assert(Math.hypot(tip[0]-e.x,tip[2]-e.d)>.8,'premature reach '+e.id)
+   }
+   if(live){
+    close(base[1],plane);close(tip[1],plane);bladeChecks++
+   }
   }
   const count=geo.drawRange.count
   assert(count>0&&count<=pos.count&&count%3===0)

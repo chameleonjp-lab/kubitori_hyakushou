@@ -1,4 +1,4 @@
-import {volley} from '../core/front.mjs'
+import {volley,obstacle} from '../core/front.mjs'
 import {resultTier} from './fanfare.mjs'
 import {celebration} from '../ui/ending.mjs'
 import {cues,untrimmed} from './selection.mjs'
@@ -185,19 +185,21 @@ export function unlock(on){
  }catch{}
 }
 const originalSide=[1,1,1,-1,1,1,1,-1,-1,1,-1,1,1,1]
+function warn(e){
+ const pan=.54*e.side,k=e.k
+ if(volley(k))clip('warnShot',.74,pan)
+ else if(k===2)clip('warnGun',.31,pan)
+ else if(k===7)clip('warnHorse',.33,pan)
+ else if([1,3,4,10,12].includes(k))clip('warnBlade',.33,pan)
+ else if(obstacle(k))attack(e)
+}
 function attack(e){
  const pan=.54*e.side,k=e.k
- // Cue the warning once. Direct shots already contain their bowstring.
- // Volley impacts and incoming shells are separate simulation events.
- if(k===6||k===13){
-  clip('warnShot',.74,pan)
+ if(volley(k)){
   const delay=Math.max(0,e.flight-(k===6?1.04:.48))
   clip('attack'+k,k===6?.40:.42,pan*.38,0,delay)
   return
  }
- if(k===2)clip('warnGun',.31,pan)
- else if(k===7)clip('warnHorse',.33,pan)
- else if([1,3,4,10,12].includes(k))clip('warnBlade',.33,pan)
  // The audition clips are stereo; compensate for the original flank.
  clip('attack'+k,k===2?.52:k===7?.49:.66,e.side===originalSide[k]?0:.85*e.side)
 }
@@ -231,7 +233,8 @@ export function fx(name,e,extra=false){
  case 'hoof':clip('hoof'+hoofNumber++%5,.34,.64*e);break
  case 'field':clip(e.near?'fieldNear':'field',.16);break
  case 'melee':clip('melee',.23,.62*e);break
- case 'warn':attack(e);break
+ case 'warn':warn(e);break
+ case 'launch':attack(e);break
  case 'boom':clip('shellHit',.67,e.side===1?0:-.85);break
  case 'whistle':clip(name,.56,.56*e.side);break
  case 'hail':clip(name,.80,.56*e.side);break
