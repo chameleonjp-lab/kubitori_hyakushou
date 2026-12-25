@@ -257,8 +257,9 @@ export const paired=e=>closeCombat(e.k)&&(e.k===12||e.k===10||e.id%3===1||e.regi
 const opposite=e=>({...e,side:-e.side,d:e.d+.37})
 // The guide samples this same motion on the contact plane. The fighter
 // stays in guard during the extra 200 ms, then takes two steps over 90 cm.
-// Don't use wall time here: a roll or retreat changes the closing speed.
-const arcLead=.21,arcEnd=.18
+// The guide and both attackers use the same simulation clock, including
+// during a retreat. A pause never advances it.
+const arcLead=.21,arcEnd=.18,wingDelay=.37/speed
 const sword=k=>k===3||k===12
 const bearing=k=>sword(k)?PI/2:k===1?.78:.93
 const reach=k=>sword(k)?1.10:k===1?2.41:2.32
@@ -299,7 +300,7 @@ function weapon(e,eta,time){
 export function followWeapon(r,a,seconds){
  const e=r.focus
  const strike=a.edge.second?opposite(e):e
- const eta=(strike.d-r.d)/speed-seconds
+ const eta=timeToCrossing(r,e)+(a.edge.second?wingDelay:0)-seconds
  const next=weapon(strike,eta,0)
  next.phase=a.phase+seconds
  next.edge.second=a.edge.second
@@ -357,10 +358,10 @@ export function frame(r){
  r.attacker=null;r.pincer=null
  if(e&&closeCombat(e.k)){
   // Before the commitment the attacker adjusts to the passing farmer.
-  if(e.d-r.d>Math.max(3.7,speed*guideLead(e.k)))e.x=r.x+clamp(r.heading*.72,-.19,.19)
+  if(e.strikeEta==null&&e.d-r.d>speed*guideLead(e.k))e.x=r.x+clamp(r.heading*.72,-.19,.19)
   r.attacker=weapon(e,timeToCrossing(r,e),r.time);r.units.push(r.attacker)
   if(paired(e)){
-   const wing=weapon(opposite(e),timeToCrossing(r,e)+.37/speed,r.time)
+   const wing=weapon(opposite(e),timeToCrossing(r,e)+wingDelay,r.time)
    wing.edge.second=true;r.pincer=wing;r.units.push(wing)
   }
  }
@@ -444,12 +445,12 @@ function contact(r,e){
  }
  return false
 }
-export const timeToCrossing=(r,e)=>ranged(e.k)?e.flight-e.age:(e.d-r.d)/speed
+export const timeToCrossing=(r,e)=>ranged(e.k)?e.flight-e.age:e.strikeEta??(e.d-r.d)/speed
 export function dangerRange(r){
  const e=r.focus
  if(!e)return null
  const eta=timeToCrossing(r,e),lead=guideLead(e.k)
- const linger=e.k===2?.29:volley(e.k)?.30:e.k===7?.19:paired(e)?.24:.17
+ const linger=e.k===2?.29:volley(e.k)?.30:e.k===7?.19:paired(e)?arcEnd+wingDelay:closeCombat(e.k)?arcEnd:.17
  if(eta>lead||eta< -linger)return null
  return {e,eta,remaining:clamp(eta/lead)}
 }
@@ -511,12 +512,19 @@ export function step(r,fx=()=>{}){
   if(volley(q.k)&&q.age-dt<q.flight-.45&&q.age>=q.flight-.45)fx('whistle',q)
  }
  if(r.shots.length)r.shots=r.shots.filter(e=>e.age<e.flight+(volley(e.k)?2.26:1.44))
+ // Lock the aim at the first preview. A roll still closes the gap faster,
+ // but stepping back cannot rewind either flank or replay the guide.
+ const e=r.focus
+ if(e&&closeCombat(e.k)){
+  const eta=(e.d-r.d)/speed
+  if(e.strikeEta!=null)e.strikeEta=Math.min(eta,e.strikeEta-dt)
+  else if(eta<=guideLead(e.k))e.strikeEta=eta
+ }
  frame(r)
  if(r.backTicks>=rearLimit){
   r.hit={rear:true,id:r.next}
   return
  }
- const e=r.focus
  if(e){
   const eta=timeToCrossing(r,e)
   if(!e.released&&!obstacle(e.k)&&(ranged(e.k)?e.age>=0:eta<=cueLead(e.k))){
@@ -529,7 +537,10 @@ export function step(r,fx=()=>{}){
       (a===2&&e.d-r.d>2.25&&r.t>.14))e.evaded=true
   }
   if(contact(r,e))r.hit={k:e.k,id:e.id}
-  else if(ranged(e.k)?e.age>e.flight+.51:r.d>e.d+1.13){
+  // A missed swing finishes even if the runner backed out of its reach.
+  // An incorrect control still costs the attempt and never earns a dodge.
+  else if(ranged(e.k)?e.age>e.flight+.51:
+          r.d>e.d+1.13||(closeCombat(e.k)&&eta< -arcEnd-wingDelay)){
    if(!e.evaded){r.hit={k:e.k,id:e.id,wrong:true};return}
    if(r.attacker)r.passed={fighters:[r.attacker,r.pincer].filter(Boolean),side:e.side,d:e.d,when:r.time}
    r.next++;r.focus=null;r.nearMiss=1;fx('clear',e)
