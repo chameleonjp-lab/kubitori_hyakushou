@@ -1,5 +1,5 @@
 import {activeRange} from './upload.mjs'
-import {fieldCulling} from './culling.mjs'
+import {fieldCulling} from './culling.mjs?v=sortie1'
 import {plan,obstacle,laneAt,lowHeight,timber} from '../core/front.mjs'
 import {haze} from './lighting.mjs'
 import * as T from '../../vendor/three/three.mjs'
@@ -307,7 +307,8 @@ export function ground(scene,tex,duel=false){
    const flag={group,fn:banner(group,0,0,0,j%4===0?2:0)}
    symbols.push(flag);flags.push(flag)
   }
-  tiles.push({chunk,rocks,symbols})
+  rocks.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  tiles.push({chunk,rocks,symbols,matrices:new Float32Array(115*16),selected:new Uint8Array(115)})
  }
  const dummy=new T.Object3D(),selection=fieldCulling()
  function rebuild(id){
@@ -325,6 +326,9 @@ export function ground(scene,tex,duel=false){
    dummy.position.set(x,earth(x,d)-.014,-d);dummy.scale.set(s,s*.68,s*1.42)
    dummy.rotation.set(0,j,j*.57);dummy.updateMatrix();rocks.setMatrixAt(j,dummy.matrix)
   }
+  tile.matrices.set(rocks.instanceMatrix.array)
+  tile.selected.fill(1)
+  rocks.count=115
   rocks.instanceMatrix.needsUpdate=true
   for(let j=0;j<symbols.length;j++){
    const item=symbols[j],k=id*17+j
@@ -353,10 +357,29 @@ export function ground(scene,tex,duel=false){
   tent(scene,6.6*side,earth(6.6*side,edge),-edge,0)
   banner(scene,3.3*side,earth(3.3*side,edge),-edge,0)
  }
+ // Test the immutable source transforms, even while retreating. Reuse
+ // the instance buffer until the visible set actually changes.
+ const stone=new T.Sphere(V(),.23)
+ function clipRocks({rocks,matrices,selected},low){
+  let changed=false
+  for(let i=0;i<selected.length;i++){
+   stone.center.fromArray(matrices,16*i+12)
+   const show=Number(!low||selection.intersects(stone))
+   if(show!==selected[i]){selected[i]=show;changed=true}
+  }
+  if(!changed)return
+  rocks.count=0
+  for(let i=0;i<selected.length;i++){
+   if(selected[i])rocks.instanceMatrix.array.set(matrices.subarray(i*16,i*16+16),16*rocks.count++)
+  }
+  activeRange(rocks.instanceMatrix,rocks.count)
+ }
  function clip(camera,low){
   if(low)selection.begin(camera)
-  for(const {chunk,ground,grass} of tiles){
+  for(const tile of tiles){
+   const {chunk,ground,grass}=tile
    if(!chunk.visible)continue
+   clipRocks(tile,low)
    selection.clip(ground.geometry,low)
    if(grass.visible)selection.clip(grass.geometry,low)
   }
@@ -378,12 +401,26 @@ export function landmarks(scene){
   hq.add(standard);banner(standard,0,0,0,0,i*.22)
  }
  line(hq,V(-1.87,3.15,1.46),V(1.87,3.15,1.46),.063)
- const props=[{obj:hq,d:edge+1}]
+ const props=[{obj:hq,d:edge+1}],battery=[]
+ let current=plan
  for(const e of plan){
   if(obstacle(e.k))props.push({d:e.d,obj:barrier(scene,e)})
-  if(e.k===2)props.push({d:e.d+10,obj:gun(scene,e.side*8,e.d+10)})
+  if(e.k===2)battery.push({d:e.d+10,obj:gun(scene,e.side*8,e.d+10)})
  }
- return d=>{for(const {obj,d:z} of props)obj.visible=z-d> -4.7&&z-d<64}
+ props.push(...battery)
+ return (d,course=plan)=>{
+  if(course!==current){
+   let i=0
+   for(const e of course)if(e.k===2){
+    const mount=battery[i++],x=e.side*8
+    mount.d=e.d+10
+    mount.obj.position.set(x,earth(x,mount.d),-mount.d)
+    mount.obj.rotation.y=x>0?-1.25:1.25
+   }
+   current=course
+  }
+  for(const {obj,d:z} of props)obj.visible=z-d> -4.7&&z-d<64
+ }
 }
 
 // Rigid cannon spokes, rails and pegs share one cylinder. Keep separate batches

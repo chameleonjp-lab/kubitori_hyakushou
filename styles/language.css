@@ -108,3 +108,28 @@ nav #continue{color:#ffe3a2;max-width:390px}
 @media(orientation:landscape) and (max-height:350px){
  #menu:has(#continue:not([hidden])) h1{width:49dvh}
 }
+
+/* Keep the two campaign choices together, above the utility row. */
+.sorties{display:flex;justify-content:center;gap:2%}
+#menu .sorties.unlocked .brush{
+ width:46%;min-width:0;flex-direction:column;gap:2px;
+ padding:10px 4px;line-height:1.1;font-size:clamp(20px,min(6vw,3.7dvh),34px)
+}
+.sorties small{font-size:clamp(12px,1.8dvh,17px);line-height:1.15;letter-spacing:.08em;text-indent:0;color:#ffdfa3}
+#random{color:#fff1d5;text-shadow:0 2px 3px #000}
+#random:before{background:linear-gradient(110deg,#070605,#302920 52%,#080706)}
+#random:hover:before{background:#382d22}
+#menu nav{display:grid;grid-template-columns:1fr .78fr 1.2fr;max-width:620px;align-items:stretch}
+#menu nav :is(button,a){min-width:0;padding-inline:6px;gap:.28em;white-space:normal;overflow-wrap:anywhere;text-wrap:balance}
+#menu nav :is(#more,#continue){grid-column:1/-1}
+#menu nav #continue{justify-self:center;width:94%;margin:0}
+#home:has(~ #overlay:not([hidden])) #locale{z-index:0}
+#options button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+html:not(:lang(ja)) #menu nav :is(#how,#settings) svg{display:none}
+html:not(:lang(ja)) #menu .sorties.unlocked .brush{font-size:clamp(15px,min(4.8vw,3.4dvh),30px);white-space:normal;overflow-wrap:anywhere}
+@media(orientation:landscape) and (max-height:540px){
+ #menu .sorties.unlocked .brush{min-height:46px;padding:6px 2px;gap:0;font-size:18px}
+ #menu .sorties small{font-size:11px}
+ #menu nav #continue{min-height:35px;font-size:13px}
+ #menu nav #more{min-height:32px}
+}

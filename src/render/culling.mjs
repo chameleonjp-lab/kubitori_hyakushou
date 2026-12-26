@@ -69,5 +69,5 @@ export function fieldCulling(){
   g.setDrawRange(0,n)
   activeRange(g.index,n)
  }
- return {begin,clip,invalidate:g=>cache.delete(g)}
+ return {begin,clip,intersects:sphere=>frustum.intersectsSphere(sphere),invalidate:g=>cache.delete(g)}
 }

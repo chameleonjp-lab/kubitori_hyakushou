@@ -1,6 +1,7 @@
 export const dt=1/120, speed=6.25, clamp=(x,a=0,b=1)=>Math.max(a,Math.min(x,b)),mix=(a,b,t)=>a+(b-a)*t
 export const actions=['前転','ジャンプ','下がる']
-import {plan,edge,sector,names,stages,keyAt as keyed,response,volley,obstacle,ranged,closeCombat,cueOpen,cueLead,guideLead,startAt,firstInSector,blastRadius,horseSlope,horseHalfLength,horseHalfWidth,attackHeight,barrierDepth} from './front.mjs'
+import {order} from './sortie.mjs'
+import {edge,sector,names,stages,keyAt as keyed,response,volley,obstacle,ranged,closeCombat,cueOpen,cueLead,guideLead,startAt,firstInSector,blastRadius,horseSlope,horseHalfLength,horseHalfWidth,attackHeight,barrierDepth} from './front.mjs'
 export {names,stages,edge,keyed}
 // 50 m squares. Index from the southwest; the entry point lies at northing 250 m.
 const cols=edge/50
@@ -123,6 +124,7 @@ export const earth=(x,d)=>.145*sin(x*.49+d*.177)+.107*sin(.32*d-.122*x)+.055*cos
 const smooth=x=>clamp(x)**2*(3-2*clamp(x))
 export function runner(initial={}){
  const r={time:0,x:0,d:0,dist:0,heading:0,turn:0,cp:0,best:0,a:-1,t:0,phase:0,held:null,q:null,hit:null,...initial}
+ r.course=order(r.shuffleSeed)
  r.best=Math.max(r.d,r.best);r.next=startAt(r.cp);r.units=[];r.mounts=[];r.shots=[];r.squads=[];r.attacker=null;r.focus=null;r.passed=null
  r.nearMiss=0;r.shake=0;r.debris=[];r.tile=-1
  r.early=null;r.form=0;r.performances=[0,0,0]
@@ -159,6 +161,7 @@ function stream(r){
     const D=i*16+(dense?row*4+.9:7.1)+side*X*.27+keyed(id+73)*1.51
     if(D>edge-1.6||D<3.25)continue
     r.squads.push({tile:i,id,X,D,team:0,side,weapon,archer:weapon==='bow',peasant:weapon!=='katana'&&keyed(id+51)>.24,
+     phaseRate:weapon==='bow'?2.8:6.9+.79*sin(id*1.61),beatRate:.58+.14*sin(id*7.2),
      pace:1.31+keyed(id+8)*1.69,drift:(.83+keyed(id+108)*2.6)*side,space:.87+keyed(id+36)*.31})
    }
   }
@@ -197,12 +200,17 @@ function formation(r){
    const clear=smooth((5-gap)/3)*smooth((2.6-abs(X-x))/1.3)
    u.yaw=mix(u.yaw,side*.52,clear)
   }
-  u.phase=seed+t*(u.archer?2.8:6.9+.79*sin(seed*1.61))
+  u.phase=seed+t*u.phaseRate
   u.charge=1-smooth((5-gap)/4);u.advance=u.archer?0:close
   u.step=u.archer?0:.27+close*.62
   // Separate the wind-up, short cut, recoil and return. A neighbour
   // can be bracing for a blow while the first fighter is following through.
-  const beat=(t*(.58+.14*sin(seed*7.2))+seed*.173)%1,engage=smooth((4.8-gap)/3.46)
+  if(!u.archer&&gap>=4.8){
+   u.strike=.04;u.block=u.recoil=0
+   units.push(u)
+   continue
+  }
+  const beat=(t*u.beatRate+seed*.173)%1,engage=smooth((4.8-gap)/3.46)
   const action=smooth((beat-.22)/.16)*smooth((.82-beat)/.41)
   u.strike=u.archer?smooth((beat-.39)/.12)*smooth((.84-beat)/.26):.04+.91*engage*action
   u.block=engage*(.17+.6*passing)*(1-action)*smooth((beat-.56)/.18)*smooth((1-beat)/.16)
@@ -333,7 +341,7 @@ export function frame(r){
  // See the next attackers before they commit. A passed attacker stays
  // behind the farmer until the chase camera is clear of him.
  for(let n=r.next;n<r.next+4;n++){
-  const a=plan[n]
+  const a=r.course[n]
   if(!a||a.d>r.d+39)break
   if(a.id===e?.id||!closeCombat(a.k))continue
   const far=a.d-r.d,s=a.side,blade=sword(a.k),angle=bearing(a.k),guard=reach(a.k)+.9
@@ -500,7 +508,7 @@ export function step(r,fx=()=>{}){
  let l=hypot(r.x-x,r.d-d,earth(x,d)-earth(r.x,r.d))
  r.phase+=Math.sign(v)*l*strideRate;r.dist+=l;r.best=Math.max(r.best,r.d)
  r.shake=Math.max(0,r.shake-dt*3);r.nearMiss=Math.max(0,r.nearMiss-dt*2.2)
- const next=plan[r.next]
+ const next=r.course[r.next]
  if(!r.focus&&next&&next.d-r.d<=(ranged(next.k)?next.flight*speed:10.45))issue(r,next,fx)
  for(let q of r.shots){
   q.age+=dt
@@ -511,7 +519,10 @@ export function step(r,fx=()=>{}){
   }
   if(volley(q.k)&&q.age-dt<q.flight-.45&&q.age>=q.flight-.45)fx('whistle',q)
  }
- if(r.shots.length)r.shots=r.shots.filter(e=>e.age<e.flight+(volley(e.k)?2.26:1.44))
+ for(let i=r.shots.length-1;i>=0;i--){
+  const shot=r.shots[i]
+  if(shot.age>=shot.flight+(volley(shot.k)?2.26:1.44))r.shots.splice(i,1)
+ }
  // Lock the aim at the first preview. A roll still closes the gap faster,
  // but stepping back cannot rewind either flank or replay the guide.
  const e=r.focus
