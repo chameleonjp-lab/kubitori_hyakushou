@@ -65,23 +65,29 @@ export function banner(g,x,y,z,kind,angle=0){
   attr.needsUpdate=true;geo.computeVertexNormals()
  }
 }
+// Every curtain is cut from the same pleated panel. Only its local
+// transform varies. Banner cloth has its own animated geometry and UVs.
+let curtain
+function panel(){
+ if(curtain)return curtain
+ const geo=new T.PlaneGeometry(3,2.25,21,4)
+ const attr=geo.attributes.position
+ for(let i=0;i<attr.count;i++){
+  const xx=attr.getX(i),v=attr.getY(i)
+  attr.setXYZ(i,xx,v-.115*cos(xx*1.04),.066*sin(xx*10+v*.63)+.12*cos(xx*1.04))
+ }
+ geo.computeVertexNormals()
+ const mat=mon(2).clone()
+ mat.map=mon(2).map.clone();mat.map.offset.set(-.28,.046);mat.map.repeat.set(1.56,.55);mat.map.needsUpdate=true
+ return curtain={geo,mat}
+}
 export function tent(g,x,y,z,rot){
  const o=new T.Group();o.position.set(x,y,z);o.rotation.y=rot;g.add(o)
  for(let u of [-3,3])line(o,V(u,0),V(u,2.68),.043)
  // Keep the central joint behind the cloth instead of over the commander's head.
  line(o,V(0,0,-.15),V(0,2.25,-.15),.036)
- for(let u of [-1.5,1.5]){
-  const geo=new T.PlaneGeometry(3,2.25,21,4)
-  const attr=geo.attributes.position
-  for(let i=0;i<attr.count;i++){
-   const xx=attr.getX(i),v=attr.getY(i)
-   attr.setXYZ(i,xx,v-.115*cos(xx*1.04),.066*sin(xx*10+v*.63)+.12*cos(xx*1.04))
-  }
-  geo.computeVertexNormals()
-  const mat=mon(2).clone()
-  mat.map=mon(2).map.clone();mat.map.offset.set(-.28,.046);mat.map.repeat.set(1.56,.55);mat.map.needsUpdate=true
-  mesh(o,geo,mat,u,1.31,0)
- }
+ const {geo,mat}=panel()
+ for(let u of [-1.5,1.5])mesh(o,geo,mat,u,1.31,0)
 }
 export function camp(g){
  for(let j=-1;j<=1;j++)tent(g,j*6-1.42,0,-3.8,0)
@@ -390,10 +396,29 @@ export function ground(scene,tex,duel=false){
  }
  return {flags,scroll,clip}
 }
+// The headquarters is rigid. Bake transforms in its local frame before
+// placing it at the finish. Keep separate materials and the same shadows.
+function groupCamp(hq){
+ const batches=new Map()
+ hq.updateMatrixWorld(true)
+ hq.traverse(o=>{
+  if(!o.isMesh||o.geometry!==cylinder&&o.geometry!==curtain.geo)return
+  if(!batches.has(o.material))batches.set(o.material,[])
+  batches.get(o.material).push(o)
+ })
+ for(const [material,parts] of batches){
+  const group=new T.InstancedMesh(parts[0].geometry,material,parts.length)
+  parts.forEach((part,i)=>{
+   group.setMatrixAt(i,part.matrixWorld)
+   part.removeFromParent()
+  })
+  group.castShadow=group.receiveShadow=true
+  hq.add(group)
+ }
+}
 export function landmarks(scene){
  const hq=new T.Group()
- hq.position.set(0,earth(0,edge),-edge)
- scene.add(hq);camp(hq)
+ camp(hq)
  for(let i of [-1,1]){
   // The runner passes between the two curtains before the final metre.
   tent(hq,i*4.54,0,1.48,-i*.08)
@@ -405,6 +430,9 @@ export function landmarks(scene){
   hq.add(standard);banner(standard,0,0,0,0,i*.22)
  }
  line(hq,V(-1.87,3.15,1.46),V(1.87,3.15,1.46),.063)
+ groupCamp(hq)
+ hq.position.set(0,earth(0,edge),-edge)
+ scene.add(hq)
  const props=[{obj:hq,d:edge+1}],battery=[]
  let current=plan
  for(const e of plan){
@@ -412,7 +440,7 @@ export function landmarks(scene){
   if(e.k===2)battery.push({d:e.d+10,obj:gun(scene,e.side*8,e.d+10)})
  }
  props.push(...battery)
- return (d,course=plan)=>{
+ function show(d,course=plan){
   if(course!==current){
    let i=0
    for(const e of course)if(e.k===2){
@@ -425,6 +453,8 @@ export function landmarks(scene){
   }
   for(const {obj,d:z} of props)obj.visible=z-d> -4.7&&z-d<64
  }
+ show.hq=hq
+ return show
 }
 
 // Rigid cannon spokes, rails and pegs share one cylinder. Keep separate batches

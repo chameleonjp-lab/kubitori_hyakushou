@@ -608,7 +608,9 @@ export function theater(canvas,imgs){
   // Each streaming tile has its own cloth geometry. Upload it with the
   // rigs so the first turn past a banner cannot allocate its four buffers.
   const restore=[]
-  for(const {group} of land.flags){
+  // Include the instanced curtains and supports so the approach to the
+  // headquarters doesn't need a new textured shader or instance buffers.
+  for(const group of [scenery.hq,...land.flags.map(item=>item.group)]){
    const previous=group.visible
    group.visible=true
    restore.push(()=>{group.visible=previous})

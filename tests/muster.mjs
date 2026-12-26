@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {warrior,batchBody} from '../src/models/warrior.mjs'
 import * as T from '../vendor/three/three.mjs'
-import {ground} from '../src/render/land.mjs'
+import {ground,landmarks,groupTimber} from '../src/render/land.mjs'
 
 // Compare the exact rig, including articulated fingers and nested helmet.
 // Neither the worn lacquer nor the blade socket may move between paths.
@@ -81,4 +81,26 @@ for(const [x,combined,individual] of [[0,true,false],[1,false,true],[12,false,fa
  assert.equal(uniform.visible,combined)
  assert.equal(head.visible,individual)
  assert(actor.getObjectByName('katana').visible)
+}
+
+// The 9 tents and the gate should share three rigid batches. Inspect the
+// local and world frames before and after a retreat across the fog boundary.
+const stage=new T.Scene(),show=landmarks(stage)
+groupTimber(stage)
+const hq=show.hq
+const batches=hq.children.filter(o=>o.isInstancedMesh)
+assert.deepEqual(batches.map(o=>o.count).sort((a,b)=>a-b),[6,18,42])
+const panels=batches.find(o=>o.count===18)
+assert(panels.castShadow&&panels.receiveShadow)
+assert.deepEqual(panels.material.map.repeat.toArray(),[1.56,.55])
+const matrix=new T.Matrix4()
+panels.getMatrixAt(0,matrix)
+assert(Math.abs(matrix.elements[12]+8.92)<1e-5)
+assert(Math.abs(matrix.elements[13]-1.31)<1e-5)
+assert(Math.abs(matrix.elements[14]+3.8)<1e-5)
+for(const d of [0,937,938,947,999,936,500,940]){
+ show(d)
+ stage.updateMatrixWorld()
+ assert.equal(hq.visible,d>937)
+ assert.equal(panels.matrixWorld.elements[14],-1000)
 }
