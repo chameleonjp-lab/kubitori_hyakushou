@@ -1,5 +1,5 @@
 import {activeRange} from './upload.mjs'
-import {fieldCulling} from './culling.mjs?v=sortie1'
+import {fieldCulling} from './culling.mjs?v=muster1'
 import {plan,obstacle,laneAt,lowHeight,timber} from '../core/front.mjs'
 import {haze} from './lighting.mjs'
 import * as T from '../../vendor/three/three.mjs'
@@ -334,6 +334,7 @@ export function ground(scene,tex,duel=false){
    const item=symbols[j],k=id*17+j
    let x=(rand(k*3.4+7)-.5)*42,d=z+rand(k+25)*50
    if(Math.abs(x)<4.1)x+=Math.sign(x||1)*4.1
+   item.wind=undefined
    item.x=x;item.d=d;item.y=earth(x,d);item.group.rotation.y=rand(k)*2.54-1.27
    item.group.position.set(x,item.y,-d)
   }

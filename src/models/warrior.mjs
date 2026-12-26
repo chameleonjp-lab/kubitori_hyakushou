@@ -33,18 +33,27 @@ function wearMap(){
  tex.magFilter=T.LinearFilter;tex.needsUpdate=true
  return tex
 }
-// Lacquer, oxidised iron and textiles share a single draw per moving joint.
+// Lacquer, oxidised iron and textiles share a common material across moving joints.
 // Sun and sky highlights follow the curved plates even with shadow maps off.
 const harness=new T.ShaderMaterial({
  vertexColors:true,side:T.DoubleSide,uniforms:{wear:{value:wearMap()}},
  vertexShader:`
   attribute float polish;
+  #ifdef JOINT_COUNT
+   attribute float joint;
+   uniform mat4 joints[JOINT_COUNT];
+  #endif
   varying vec3 pigment;
   varying vec3 surface;
   void main(){
     surface=vec3(position.xy*4.52+position.z*vec2(2.87,1.84),polish);
-    vec4 world=modelMatrix*vec4(position,1.);
-    vec3 n=normalize(mat3(modelMatrix)*normal);
+    #ifdef JOINT_COUNT
+     mat4 transform=joints[int(joint)];
+    #else
+     mat4 transform=modelMatrix;
+    #endif
+    vec4 world=transform*vec4(position,1.);
+    vec3 n=normalize(mat3(transform)*normal);
     vec3 eye=normalize(cameraPosition-world.xyz);
     vec3 sun=vec3(-.564,.718,-.410);
     float key=max(0.,dot(n,sun));
@@ -81,6 +90,67 @@ const harness=new T.ShaderMaterial({
   }
  `
 })
+// The body parts are rigid. Send their existing world matrices in one
+// palette while retaining the original local positions, normals and wear UVs.
+// Equipped objects remain independent because their visibility changes.
+const suits=new WeakMap()
+function suit(parts){
+ const key=parts[0].geometry
+ if(suits.has(key))return suits.get(key)
+ const geo=new T.BufferGeometry(),indices=[],joint=[]
+ const data={position:[],normal:[],color:[],polish:[]}
+ for(const [i,{geometry:g}] of parts.entries()){
+  const base=joint.length
+  for(const index of g.index.array)indices.push(base+index)
+  for(const name in data)data[name].push(...g.attributes[name].array)
+  for(let j=0;j<g.attributes.position.count;j++)joint.push(i)
+ }
+ geo.setIndex(indices)
+ for(const name of ['position','normal','color'])geo.setAttribute(name,new T.Float32BufferAttribute(data[name],3))
+ geo.setAttribute('polish',new T.Uint8BufferAttribute(data.polish,1,true))
+ geo.setAttribute('joint',new T.Uint8BufferAttribute(joint,1))
+ suits.set(key,geo)
+ return geo
+}
+export function batchBody(actor,frustum){
+ const parts=[]
+ for(const child of actor.children){
+  if(['katana','spear','bow'].includes(child.name))continue
+  child.traverse(o=>{if(o.isMesh)parts.push(o)})
+ }
+ if(!parts.length||parts.length>25||parts.some(m=>m.material!==harness))return
+ const material=new T.ShaderMaterial({
+  defines:{JOINT_COUNT:parts.length},vertexColors:true,side:harness.side,
+  vertexShader:harness.vertexShader,fragmentShader:harness.fragmentShader,
+  uniforms:{wear:harness.uniforms.wear,joints:{value:parts.map(o=>o.parent.matrixWorld)}}
+ })
+ const body=new T.Mesh(suit(parts),material)
+ // Geometry is in joint space. Use the actor selection in paint.mjs,
+ // never a static bounding sphere around the local origins of all limbs.
+ body.frustumCulled=false
+ const sphere=new T.Sphere()
+ const visible=mesh=>{
+  sphere.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.parent.matrixWorld)
+  return frustum.intersectsSphere(sphere)
+ }
+ for(const mesh of parts){
+  if(!mesh.geometry.boundingSphere)mesh.geometry.computeBoundingSphere()
+  mesh.visible=false
+ }
+ // Use the same conservative spheres as the separate meshes. Near the
+ // screen edge let Three skip joints outside the frustum, including those
+ // of a passing soldier between the camera and the farmer.
+ if(frustum)actor.selectBody=()=>{
+  let count=0
+  for(const mesh of parts)if(visible(mesh))count++
+  const separate=count>0&&count<parts.length*.75
+  body.visible=count>0&&!separate
+  for(const mesh of parts)mesh.visible=separate
+ }
+ actor.add(body)
+ return body
+}
+
 const colors=new Map(), libraries=new Map()
 const black=0x191614,hair=0x251e19, hide=0x513524, iron=0x343a3d, gold=0xdfb769,brass=0x967046,
   hemp=0xbda27a,skin=0xc68e6b,flush=0xa4644d,shade=0x774838,ivory=0xe9d4a5

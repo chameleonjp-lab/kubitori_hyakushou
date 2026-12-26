@@ -144,3 +144,27 @@ html:not(:lang(ja)) #menu .sorties.unlocked .brush{font-size:clamp(15px,min(4.8v
 #options.settings button.on:after{background:radial-gradient(circle at 30px center,#fff2cb 7px,transparent 8px),#a42512}
 #options.settings .brush{margin-top:10px}
 #options.settings button:focus-visible{outline:2px solid #71381e;outline-offset:1px}
+
+/* One shared loading strip in the same space as the sortie choices. */
+#preparation{
+ width:min(88%,350px);min-height:clamp(56px,9dvh,94px);margin:auto;
+ display:flex;flex-direction:column;align-items:center;justify-content:center;
+ gap:clamp(6px,1.1dvh,11px);padding:9px 22px 11px;
+ color:#ffedc3;background:linear-gradient(100deg,#201009ef,#441b0ff7 52%,#1f1009f2);
+ border:1px solid #a77640;box-shadow:inset 0 0 0 3px #211008,inset 0 0 0 4px #a87543,0 3px 8px #160a0580;
+ text-shadow:0 2px 2px #180800;font-size:clamp(16px,2.6dvh,24px);line-height:1.25;letter-spacing:.09em
+}
+#preparation label::before,#preparation label::after{
+ content:"";display:inline-block;width:.32em;height:.32em;margin:0 .9em;
+ background:#dcab62;transform:translateY(-.17em) rotate(45deg)
+}
+#musterGauge{
+ appearance:none;-webkit-appearance:none;display:block;width:96%;height:7px;
+ border:1px solid #bf9057;background:#190d07;overflow:hidden;border-radius:1px
+}
+#musterGauge::-webkit-progress-bar{background:#190d07}
+#musterGauge::-webkit-progress-value{background:linear-gradient(90deg,#b8491e,#e69630 55%,#ffe397)}
+#musterGauge::-moz-progress-bar{background:linear-gradient(90deg,#b8491e,#e69630 55%,#ffe397)}
+@media(orientation:landscape) and (max-height:540px){
+ #preparation{min-height:46px;padding:6px 8px 8px;gap:5px;font-size:15px}
+}

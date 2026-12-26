@@ -4,7 +4,7 @@ import {checkpoint,checkpointKey,randomKey,halfway} from './core/checkpoint.mjs?
 import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
-import {description,openingLength,orderAt} from './render/opening.mjs?v=sortie1'
+import {description,openingLength,orderAt} from './render/opening.mjs?v=muster1'
 import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=strike1'
 import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs?v=sortie1'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
@@ -13,8 +13,8 @@ import {brush,rankBrush,clearBrush} from './ui/brush.mjs'
 import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs'
 import {entryTime,entryView} from './core/entry.mjs?v=sortie1'
 import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs?v=sortie1'
-import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=sortie1'
-import {theater} from './render/paint.mjs?v=sortie1'
+import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=muster1'
+import {theater} from './render/paint.mjs?v=muster1'
 const countStart=setupStarts(window),camp=checkpoint(),randomCamp=checkpoint(undefined,true)
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let playedMoves=0
@@ -86,14 +86,18 @@ function refreshCamp(){
   button.textContent=campText(lang.locale).resume+(black?' · '+words().random:'')
  }
 }
+const preparation=$('#preparation'),progress=$('#musterGauge')
 function heading(){
+ preparation.hidden=ready
+ preparation.querySelector('label').textContent=japanese()?'出陣の支度中…':lang.loading+'…'
+ $('.sorties').hidden=!ready
  refreshCamp()
  $('#random').hidden=!cleared
  $('.sorties').classList.toggle('unlocked',cleared)
  for(const [id,name] of [['#start',words().normal],['#random',words().random]]){
   const button=$(id)
   button.disabled=!ready
-  button.textContent=ready?lang.start:lang.loading
+  button.textContent=lang.start
   if(cleared){
    const tag=document.createElement('small')
    tag.textContent=name
@@ -551,20 +555,29 @@ field.addEventListener('webglcontextlost',e=>{e.preventDefault();if(mode==='done
 field.addEventListener('webglcontextrestored',()=>{resize();paint();if(paused)pausePanel()})
 resize();home()
 try{
+ // Count completed setup steps, never advance on elapsed time alone.
+ progress.value=1
  const audioReady=fx('prepare')
  const orderFont=document.fonts?.load('30px YujiOrder').catch(()=>{})
  for(let i of [2,4]){let img=new Image();img.src=i===2?'./assets/images/soil.webp':'./assets/images/battlefield.webp';imgs[i]=img}
  await Promise.all([imgs[2].decode(),imgs[4].decode()])
+ progress.value=2
+ // Let the decoded artwork and gauge paint before building the 3D scene.
+ const tick=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+ await tick();await tick()
  // Queue the real shader and buffer variants under the title, then wait for
  // the GPU to finish. Two animation callbacks alone do not mean uploads finished.
  field.hidden=false
  stage=theater(field,imgs);low=stage.economy;resize()
- $('#start').textContent=lang.loading
+ progress.value=3
+ await tick()
  const line=runner()
  // Build the warning mesh, volley and arrow trails on an isolated runner.
  // Nothing from this instance can advance the game or trigger sound/input.
  const volley=runner()
  for(let i=0;i<2/dt&&!volley.focus?.released;i++)step(volley)
+ progress.value=4
+ await tick()
  const viewport=[w,h]
  async function prime(){
   stage.draw(volley.time,volley,null)
@@ -577,6 +590,7 @@ try{
   await stage.prepared()
  }
  await prime()
+ progress.value=5
  if(!low&&stage.gpu){
   // Measure sustained draw cost after upload and compilation. Some WebKit
   // devices mask the adapter name. Avoid the first in-battle material swap.
@@ -593,12 +607,14 @@ try{
    await prime()
   }
  }
+ progress.value=6
  if(stage.prepareRigs){
   stage.prepareRigs(line)
   await stage.prepared()
   stage.draw(0,line,null,'play',true)
   await stage.prepared()
  }
+ progress.value=7
  if(low&&stage.gpu){
   // Software rasterizers can finish uploads before the first composited
   // frames settle. Exercise the actual low-cost path, bounded on slow phones.
@@ -613,6 +629,8 @@ try{
  backdropReady=viewport[0]===w&&viewport[1]===h
  // Never keep a slow or offline connection on the title indefinitely.
  if(audioReady)await Promise.race([Promise.all([audioReady,orderFont]),new Promise(resolve=>setTimeout(resolve,750))])
- ready=true;$('#start').disabled=false;heading()
+ if(stage.gpu?.getContext().isContextLost())throw Error('WebGL unavailable')
+ progress.value=progress.max
+ ready=true;heading()
  requestAnimationFrame(loop)
 }catch(err){console.error(err);dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])}

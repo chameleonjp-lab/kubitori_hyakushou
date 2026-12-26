@@ -346,7 +346,12 @@ export function attackRanges(scene){
  return function drawRange(r,enabled=true){
   const range=enabled&&!r.entered&&!r.hit&&dangerRange(r)
   root.visible=!!range
-  if(!range)return
+  if(!range){
+   // A temporary guides-off toggle can reuse the current cue. Never pin
+   // an expired volley (including all its arrow paths) between encounters.
+   if(cache&&cache.e!==r.focus)cache=null
+   return
+  }
   const {e,remaining:f}=range
   // Rebuild only on a new threat or a corrected aim. No materials, meshes
   // or per-arrow draw calls are allocated inside the frame loop.

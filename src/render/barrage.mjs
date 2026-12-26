@@ -1,9 +1,9 @@
 import {activeRange} from './upload.mjs'
 // Instance every shaft and its fletching, including arrows left in the earth.
 import * as T from '../../vendor/three/three.mjs'
-import {arrows} from './opening.mjs?v=sortie1'
+import {arrows} from './opening.mjs?v=muster1'
 import {arrowPose,clamp} from '../core/sim.mjs?v=sortie1'
-import {V} from './land.mjs?v=sortie1'
+import {V} from './land.mjs?v=muster1'
 const up=V(0,1,0)
 const {sin}=Math
 export function barrage(scene){

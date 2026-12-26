@@ -23,7 +23,7 @@
 <link rel="preload" href="./assets/fonts/orders.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="./styles/style.css">
 <link rel="stylesheet" href="./styles/ending.css">
-<link rel="stylesheet" href="./styles/language.css?v=sortie1">
+<link rel="stylesheet" href="./styles/language.css?v=muster1">
 <body>
 <svg style="position:absolute;width:0;height:0" xmlns="http://www.w3.org/2000/svg">
 <defs>
@@ -43,8 +43,12 @@
 <h1><img alt="首獲り百姓" src="./assets/images/calligraphy.webp"><span lang="en">Running Farmer</span></h1>
 <p class="premise">手ぶらの百姓、狙うは大将首。<br>一か八か、敵本陣へ。</p>
 <div class="choices">
-<div class="sorties">
- <button id="start" class="brush" disabled>支度中</button>
+<div id="preparation">
+ <label for="musterGauge">出陣の支度中…</label>
+ <progress id="musterGauge" max="8"></progress>
+</div>
+<div class="sorties" hidden>
+ <button id="start" class="brush" disabled>出陣</button>
  <button id="random" class="brush" hidden disabled></button>
 </div>
 <nav>
@@ -102,5 +106,5 @@
  <form method="dialog"><button id="closeShare"></button></form>
 </dialog>
 </main>
-<script type="module" src="./src/app.mjs?v=sortie1"></script>
+<script type="module" src="./src/app.mjs?v=muster1"></script>
 </body></html>

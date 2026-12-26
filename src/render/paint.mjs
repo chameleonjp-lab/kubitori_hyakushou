@@ -1,17 +1,17 @@
 import {activeRange} from './upload.mjs'
-import {attackRanges} from './ranges.mjs?v=sortie1'
-import {barrage} from './barrage.mjs?v=sortie1'
+import {attackRanges} from './ranges.mjs?v=muster1'
+import {barrage} from './barrage.mjs?v=muster1'
 import {volley,laneAt} from '../core/front.mjs'
 import {fieldMaterials,lacquer} from './lighting.mjs?v=walk1'
-import {mobilize,openingLength,charge} from './opening.mjs?v=sortie1'
+import {mobilize,openingLength,charge} from './opening.mjs?v=muster1'
 import * as T from '../../vendor/three/three.mjs'
 import {farmer} from '../models/farmer.mjs'
-import {warrior} from '../models/warrior.mjs?v=v142a'
+import {warrior,batchBody} from '../models/warrior.mjs?v=muster1'
 import {horse} from '../models/horse.mjs'
 import {katana} from '../models/hands.mjs'
 import {sockets,fieldBlade} from '../models/sword.mjs'
 import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=sortie1'
-import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=sortie1'
+import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=muster1'
 
 const {PI,sin,cos,abs,hypot}=Math
 const vector=([x,y,d])=>V(x,y,-d)
@@ -219,12 +219,24 @@ export function theater(canvas,imgs){
   quality.push(fieldMaterials(actor))
   return {actor,side,x,d}
  })
- const fighters=new Map()
+ const fighters=new Map(),viewVolume=new T.Frustum(),projection=new T.Matrix4()
  function next(team,peasant,detail){
   let key=team+':'+!!peasant+':'+detail
   if(!fighters.has(key))fighters.set(key,[])
   let pool=fighters.get(key),o=pool.find(o=>!o.visible)
-  if(!o){o=warrior({team,peasant,detail});pool.push(o);front.add(o);const q=fieldMaterials(o);quality.push(q);q(lo)}
+  if(!o){
+   o=warrior({team,peasant,detail})
+   pool.push(o);front.add(o)
+   if(detail){
+    // Quality can only step down. Keep ordinary meshes for the shadow
+    // pass until the renderer selects the low-cost path.
+    let batched=false
+    const q=low=>{if(low&&!batched){batchBody(o,viewVolume);batched=true}}
+    quality.push(q);q(lo)
+   }else{
+    const q=fieldMaterials(o);quality.push(q);q(lo)
+   }
+  }
   o.visible=true;return o
  }
  const silver=new T.MeshStandardMaterial({color:0xf0f7fe,metalness:.19,roughness:.18,emissive:0x494546})
@@ -413,6 +425,8 @@ export function theater(canvas,imgs){
    const slot=slots[sorted.length]??={unit:null,dis:0}
    slot.unit=a;slot.dis=Math.sqrt(dist2);sorted.push(slot)
   }
+  // Empty sort slots must not pin departed squads or a previous defeat.
+  for(let i=sorted.length;i<slots.length;i++)slots[i].unit=null
   sorted.sort(compare)
   let n=0
   for(let {unit:a,dis} of sorted){
@@ -531,7 +545,11 @@ export function theater(canvas,imgs){
   }
   camera.updateMatrixWorld()
   land.clip(camera,lo)
-  for(const child of scene.children)if(child.visible)child.updateMatrixWorld()
+  if(lo)viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+  for(const child of scene.children)if(child.visible){
+   child.updateMatrixWorld()
+   child.selectBody?.()
+  }
   gpu.render(scene,camera)
  }
  // Upload common rig/weapon families once on the final quality setting.
@@ -574,7 +592,13 @@ export function theater(canvas,imgs){
     restore.push(()=>{o.frustumCulled=true})
    })
   }
-  for(const child of front.children)if(child.visible)child.updateMatrixWorld()
+  for(const child of front.children)if(child.visible){
+   child.updateMatrixWorld()
+   if(child.selectBody){
+    // Prime the batch even when this actor left the camera on the last draw.
+    child.children.at(-1).visible=true
+   }
+  }
   crowd.prepare()
   gpu.setScissor(0,0,1,1)
   gpu.setScissorTest(true)
