@@ -1,9 +1,9 @@
 import {activeRange} from './upload.mjs'
 // Instance every shaft and its fletching, including arrows left in the earth.
 import * as T from '../../vendor/three/three.mjs'
-import {arrows} from './opening.mjs?v=muster1'
-import {arrowPose,clamp} from '../core/sim.mjs?v=sortie1'
-import {V} from './land.mjs?v=muster1'
+import {arrows} from './opening.mjs?v=field2'
+import {arrowPose,clamp} from '../core/sim.mjs?v=field2'
+import {V} from './land.mjs?v=field2'
 const up=V(0,1,0)
 const {sin}=Math
 export function barrage(scene){
@@ -16,7 +16,9 @@ export function barrage(scene){
  const trails=new T.LineSegments(lines,new T.LineBasicMaterial({color:0xffedb8,transparent:true,opacity:.46,depthWrite:false}))
  trails.frustumCulled=false;scene.add(trails)
  const obj=new T.Object3D(),v=V(),p=new Float64Array(6)
- return function draw(r,dust,start,inView){
+ // Fire arrows have a second pair of instanced meshes. Prime those
+ // pipelines in the same scissored pass as the ordinary arrow shafts.
+ function draw(r,dust,start,inView){
   let streaks=0
   flight.count=sparks.count=glow.count=0
   if(!start)for(const e of r.shots){
@@ -57,4 +59,14 @@ export function barrage(scene){
   }
   lines.setDrawRange(0,streaks);trails.visible=streaks>0;activeRange(points,streaks)
  }
+ draw.prepare=()=>{
+  obj.position.set(0,0,-1)
+  obj.scale.setScalar(.01)
+  obj.updateMatrix()
+  for(const m of [sparks,glow]){
+   m.visible=true;m.count=1;m.setMatrixAt(0,obj.matrix)
+   activeRange(m.instanceMatrix,1)
+  }
+ }
+ return draw
 }

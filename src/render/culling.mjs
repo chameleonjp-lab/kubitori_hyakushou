@@ -17,7 +17,10 @@ function sectors(geo,state){
  const {cells,blocks,vertex,full,grouped}=state
  cells.clear()
  state.count=0
- const key=i=>Math.floor(p.getX(i)/6)*128+Math.floor(p.getZ(i)/6)
+ // The field is 50m deep. Use tile-local Z keys so distant chunks
+ // cannot alias the neighbouring column at a finer grid spacing.
+ const origin=p.getZ(0)
+ const key=i=>Math.floor(p.getX(i)/2.5)*64+Math.floor((p.getZ(i)-origin)/2.5)
  for(let i=0;i<index.count;i+=3){
   const id=key(src[i])
   let block=cells.get(id)
@@ -37,7 +40,7 @@ function sectors(geo,state){
  for(let i=0;i<state.count;i++){
   const block=blocks[i]
   block.box.expandByScalar(.02)
-  block.margin.copy(block.box).expandByScalar(1.8)
+  block.margin.copy(block.box).expandByScalar(.64)
   block.start=block.end=start
   start+=block.size
  }
@@ -57,6 +60,13 @@ export function fieldCulling(){
   position.copy(cam.position)
   frustum.setFromProjectionMatrix(matrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
  }
+ function prepare(g){
+  const state=cache.get(g)
+  if(state&&!state.stale)return state
+  const rebuilt=sectors(g,state)
+  cache.set(g,rebuilt)
+  return rebuilt
+ }
  function clip(g,low){
   let state=cache.get(g)
   if(!low){
@@ -68,7 +78,7 @@ export function fieldCulling(){
    }
    return
   }
-  if(!state||state.stale){state=sectors(g,state);cache.set(g,state)}
+  state=prepare(g)
   // Include a margin on refresh so small changes in the camera can
   // reuse the same index list. Check EVERY omitted box before reuse.
   if(!state.all){
@@ -91,7 +101,7 @@ export function fieldCulling(){
   g.setDrawRange(0,n)
   activeRange(g.index,n)
  }
- return {begin,clip,intersects:sphere=>frustum.intersectsSphere(sphere),invalidate(g){
+ return {begin,clip,prepare,intersects:sphere=>frustum.intersectsSphere(sphere),invalidate(g){
   const state=cache.get(g)
   if(state)state.stale=true
  }}

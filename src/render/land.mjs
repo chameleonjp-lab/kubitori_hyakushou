@@ -1,9 +1,9 @@
 import {activeRange} from './upload.mjs'
-import {fieldCulling} from './culling.mjs?v=muster1'
+import {fieldCulling} from './culling.mjs?v=field2'
 import {plan,obstacle,laneAt,lowHeight,timber} from '../core/front.mjs'
-import {haze} from './lighting.mjs'
+import {haze} from './lighting.mjs?v=field2'
 import * as T from '../../vendor/three/three.mjs'
-import {earth,keyed as rand,clamp,edge} from '../core/sim.mjs?v=sortie1'
+import {earth,keyed as rand,clamp,edge} from '../core/sim.mjs?v=field2'
 const {sin,cos,PI}=Math
 export const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const wood=new T.MeshLambertMaterial({color:0x71432a})
@@ -201,11 +201,27 @@ export function skyLight(scene,sky,duel=false){
   uv.setXY(i,.52+(u-.75)*3.15,.205+(v-.5)*3.15)
  }
  sky.wrapS=T.MirroredRepeatWrapping;sky.needsUpdate=true
- return (x,d,cam)=>{sun(x,d);dome.rotation.y=0;dome.position.copy(cam.position)}
+ // Rows of the panoramic sphere are indexed from the north pole down.
+ // In the chase, skip rows completely below the opaque part of the ground.
+ // A point at least 20m below the eye on the 85m sphere crosses ground
+ // within 18m for a camera below 3.8m, even at the lowest terrain (-.307m).
+ // The first two full rows below the equator stay for a conservative margin.
+ const cutoff=40*3+14*40*6 // polar cap, then fourteen full rows
+ return (x,d,cam,chase=false)=>{
+  sun(x,d);dome.rotation.y=0;dome.position.copy(cam.position)
+  const eye=cam.position
+  const bounded=chase&&eye.y>.65&&eye.y<3.8&&Math.abs(eye.x)<20
+  geom.setDrawRange(0,bounded?cutoff:geom.index.count)
+ }
 }
 // Keep the three landscape buffers resident. Positions are reconstructed
 // from local offsets so thousands of backtracks cannot accumulate drift.
-function turf(x,d,width,depth,n,tex,flat=false,existing){
+function finish(job){
+ let result
+ do{result=job.next()}while(!result.done)
+ return result.value
+}
+function* turf(x,d,width,depth,n,tex,flat=false,existing){
  const g=existing?.geometry??new T.PlaneGeometry(width,depth,n,Math.floor(n*depth/width))
  const p=g.attributes.position
  if(!existing){
@@ -227,8 +243,11 @@ function turf(x,d,width,depth,n,tex,flat=false,existing){
   p.setY(j,flat?0:earth(a,z))
   g.attributes.color.setXYZ(j,v,v*(.92+.22*sin(a*.34)),v*.85)
   g.attributes.uv.setXY(j,.203*a,-.203*z)
+  if(j%384===383)yield
  }
+ yield
  g.computeVertexNormals()
+ yield
  // Bake soft indirect shading and directional light into the fixed relief.
  const normals=g.attributes.normal
  for(let i=0;i<c.length;i+=3){
@@ -258,7 +277,7 @@ function turf(x,d,width,depth,n,tex,flat=false,existing){
  m.receiveShadow=true
  return m
 }
-function meadow(root,seed,efficient,existing){
+function* meadow(root,seed,efficient,existing){
  // Curved individual blades in clumps, mixed with flattened stalks and debris.
  const geo=existing?.geometry??new T.BufferGeometry()
  if(!existing){
@@ -270,6 +289,7 @@ function meadow(root,seed,efficient,existing){
  const {position:v,color:C}=geo.attributes,ix=geo.index.array
  let n=0,count=0
  for(let j=0;j<1270;j++){
+  if(j&&j%96===0)yield
   let x=(rand(j*.355+seed)-.5)*52,d=rand(j+.6+seed)*54+seed-2
   let clear=sin(x*.68+d*.21)*cos(.77*d-x*.23)
   const h=(.051+rand(j)*.31)*(clear>.09?1:.27)*[1.16,.6,1.58,.86,.7,.42,1.31,.92][laneAt(seed+20)]
@@ -299,7 +319,7 @@ function meadow(root,seed,efficient,existing){
  return m
 }
 export function ground(scene,tex,duel=false){
- if(duel){scene.add(turf(0,0,36,36,8,tex,true));camp(scene);return}
+ if(duel){scene.add(finish(turf(0,0,36,36,8,tex,true)));camp(scene);return}
  const efficient=tex.colorSpace===T.NoColorSpace,tiles=[],flags=[]
  // Three overlapping ranges are enough for the chase and far fog. Recycle
  // buffers at 50 m boundaries rather than keep 1 km of grass on the phone.
@@ -317,16 +337,23 @@ export function ground(scene,tex,duel=false){
   tiles.push({chunk,rocks,symbols,matrices:new Float32Array(115*16),selected:new Uint8Array(115)})
  }
  const dummy=new T.Object3D(),selection=fieldCulling()
- function rebuild(id){
-  const tile=tiles[(id%3+3)%3],{chunk,rocks,symbols}=tile
-  if(tile.id===id)return
-  tile.id=id
-  const z=id*50
-  const ground=turf(0,z+25,84,50,efficient?56:84,tex,false,tile.ground)
-  tile.grass=meadow(chunk,z,efficient,tile.grass)
+ function* rebuild(tile,id,low){
+  const {chunk,rocks,symbols}=tile,z=id*50
+  const ground=yield* turf(0,z+25,84,50,efficient?56:84,tex,false,tile.ground)
   if(!tile.ground){chunk.add(ground);tile.ground=ground}
   selection.invalidate(ground.geometry)
+  yield
+  ground.geometry.computeBoundingSphere()
+  yield
+  if(low)selection.prepare(ground.geometry)
+  yield
+  tile.grass=yield* meadow(chunk,z,efficient,tile.grass)
   selection.invalidate(tile.grass.geometry)
+  yield
+  tile.grass.geometry.computeBoundingSphere()
+  yield
+  if(low)selection.prepare(tile.grass.geometry)
+  yield
   for(let j=0;j<115;j++){
    const d=z+rand(j*15+id)*50,x=(rand(j+.1+id*121)-.5)*40,s=.037+.094*rand(j*.21)
    dummy.position.set(x,earth(x,d)-.014,-d);dummy.scale.set(s,s*.68,s*1.42)
@@ -351,11 +378,25 @@ export function ground(scene,tex,duel=false){
  function scroll(d,low){
   if(first===null||d<first*50+6||d>=(first+1)*50+12){
    first=Math.floor((d-9)/50)
-   for(let i=first;i<first+3;i++)rebuild(i)
+   for(let id=first;id<first+3;id++){
+    const tile=tiles[(id%3+3)%3]
+    if(tile.id===id)continue
+    // Supersede unfinished work when a retreat or restart changes the
+    // window. Each job overwrites its own complete, fixed-capacity slot.
+    tile.id=id
+    tile.job=rebuild(tile,id,low)
+   }
   }
   for(const tile of tiles){
    const dz=tile.id*50-d
    tile.chunk.visible=dz<70&&dz> -62
+   // A forward handoff happens 88m ahead of the camera. Use the
+   // invisible 18m before the 70m boundary to generate one slice per
+   // paint. A jump to camp or a retreat may need the tile immediately.
+   if(tile.job){
+    if(tile.chunk.visible||!tile.grass){finish(tile.job);tile.job=null}
+    else if(tile.job.next().done)tile.job=null
+   }
    tile.grass.visible=dz<(low?33:51)
   }
  }

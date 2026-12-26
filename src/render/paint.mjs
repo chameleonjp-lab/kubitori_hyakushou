@@ -1,17 +1,17 @@
 import {activeRange} from './upload.mjs'
-import {attackRanges} from './ranges.mjs?v=muster1'
-import {barrage} from './barrage.mjs?v=muster1'
+import {attackRanges} from './ranges.mjs?v=field2'
+import {barrage} from './barrage.mjs?v=field2'
 import {volley,laneAt} from '../core/front.mjs'
-import {fieldMaterials,lacquer} from './lighting.mjs?v=walk1'
-import {mobilize,openingLength,charge} from './opening.mjs?v=muster1'
+import {fieldMaterials,lacquer} from './lighting.mjs?v=field2'
+import {mobilize,openingLength,charge} from './opening.mjs?v=field2'
 import * as T from '../../vendor/three/three.mjs'
 import {farmer} from '../models/farmer.mjs'
 import {warrior,batchBody} from '../models/warrior.mjs?v=muster1'
 import {horse} from '../models/horse.mjs'
 import {katana} from '../models/hands.mjs'
 import {sockets,fieldBlade} from '../models/sword.mjs'
-import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=sortie1'
-import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=muster1'
+import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=field2'
+import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=field2'
 
 const {PI,sin,cos,abs,hypot}=Math
 const vector=([x,y,d])=>V(x,y,-d)
@@ -124,6 +124,17 @@ export function battalion(scene){
   const width=ordinaryMarch?2:1
   geo.setAttribute('phaseMix',new T.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count*width),width).setUsage(T.DynamicDrawUsage))
  }
+ // One conservative local envelope covers both interpolated poses, the
+ // ready stance and the maximum curved stride displacement. Test it after
+ // the actor's final rotation, just before writing an instance.
+ const bounds=lib.map(({geometry:g})=>{
+  const a=g.attributes,box=new T.Box3(),scratch=new T.Box3()
+  for(const attr of [a.position,a.nextPosition,a.readyPosition]){
+   if(attr)box.union(scratch.setFromBufferAttribute(attr))
+  }
+  return box.expandByScalar(a.curvePosition ? .041 : .001)
+ })
+ const box=new T.Box3()
  midpoints.length=0
  const dummy=new T.Object3D()
  return {
@@ -134,13 +145,13 @@ export function battalion(scene){
    dummy.matrix.makeTranslation(0,0,-1)
    for(const o of lib){o.visible=true;o.count=1;o.setMatrixAt(0,dummy.matrix);activeRange(o.instanceMatrix,1)}
   },
-  use(a,displayPhase=a.phase){
+  use(a,displayPhase=a.phase,frustum){
    const type=a.weapon==='spear'?(a.peasant?2:1):0
    const ready=a.charge>.3&&!(a.advance>.08)
    const phase=displayPhase*cycle/(2*PI),frame=Math.floor(phase)
    const pose=a.archer?bow:ready?wait+type:
     (a.charge>.3?march:0)+type*cycle+((frame%cycle+cycle)%cycle)
-   const b=lib[a.team*perSide+pose]
+   const index=a.team*perSide+pose,b=lib[index]
    if(b.count>=b.instanceMatrix.count)return
    dummy.position.set(a.x,earth(a.x,a.d),-a.d)
    const enteringWalk=b.material===entering
@@ -148,6 +159,7 @@ export function battalion(scene){
    const stride=u*u*(3-2*u)
    dummy.rotation.y=a.yaw+((ready?1:enteringWalk?1-stride:0)*.019*sin(a.phase*.24))
    dummy.updateMatrix()
+   if(frustum&&!frustum.intersectsBox(box.copy(bounds[index]).applyMatrix4(dummy.matrix)))return
    if(enteringWalk)b.geometry.attributes.phaseMix.setXY(b.count,phase-frame,stride)
    else if(pose<=bow)b.geometry.attributes.phaseMix.setX(b.count,pose===bow?clamp(a.strike||0):phase-frame)
    b.setMatrixAt(b.count++,dummy.matrix)
@@ -201,6 +213,7 @@ export function theater(canvas,imgs){
    pad(footWorld.x,-footWorld.z,width,length)
   }
  }
+ let ridersBatched=false
  const hero=farmer();front.add(hero);shadows(hero)
  const opening=mobilize(front,hero)
  groupTimber(front)
@@ -285,7 +298,7 @@ export function theater(canvas,imgs){
  // A bounded set of sort keys and payloads survives between frames.
  const sceneUnits=[],sorted=[],slots=[]
  const compare=(a,b)=>a.dis-b.dis
- function battle(r,time,start,poseFraction=0){
+ function battle(r,time,start,poseFraction=0,play=true){
   const remainder=!start&&Number.isFinite(poseFraction)?clamp(poseFraction,0,dt):0
   let {x,d,heading:q}=r,t=r.time,y=earth(x,d)
   const bank=clamp(q*.62,-.5,.5),sx=sin(bank),sz=cos(bank)
@@ -393,8 +406,10 @@ export function theater(canvas,imgs){
   front.fog.density=start?.022+.01*clamp((time-4)/3):.029+.006*(.5+.5*sin(d*.017))
   const ember=laneAt(d)===5||laneAt(d)===7
   front.fog.color.setHex(ember?0xcea17c:0xe3bd98)
-  light(start?0:x+sx*3,start?13:d+sz*3,cam)
+  light(start?0:x+sx*3,start?13:d+sz*3,cam,lo&&play&&!start&&!death&&r.entry==null)
   cam.updateMatrixWorld()
+  if(lo)viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+  const crowdView=lo&&play?viewVolume:null
   const m=cam.matrixWorldInverse.elements,fovY=1/cam.projectionMatrix.elements[5],fovX=fovY*cam.aspect
   function inView(X,D,radius=1.25){
    const side=m[0]*X-m[8]*D+m[4]+m[12],depth=-m[2]*X+m[10]*D-m[6]-m[14]
@@ -457,10 +472,10 @@ export function theater(canvas,imgs){
    // Group those poses while the camera is still well above both armies.
    if(lo&&start&&W<H&&!a.edge){
     const cameraRange=hypot(a.x-cam.position.x,cam.position.y-1,a.d+cam.position.z)
-    if(cameraRange>8.2){crowd.use(a);continue}
+    if(cameraRange>8.2){crowd.use(a,a.phase,crowdView);continue}
    }
-   if(a.archer&&dis>(lo?5.2:7.4)){crowd.use(a);continue}
-   if(!a.finisher&&!a.archer&&(dis>15||!a.edge&&(dis>(lo?6:10.3)||n>=(lo?3:10)))){crowd.use(a,walkingPhase(a,r,remainder));continue}
+   if(a.archer&&dis>(lo?5.2:7.4)){crowd.use(a,a.phase,crowdView);continue}
+   if(!a.finisher&&!a.archer&&(dis>15||!a.edge&&(dis>(lo?6:10.3)||n>=(lo?3:10)))){crowd.use(a,walkingPhase(a,r,remainder),crowdView);continue}
    const swordAttack=a.finisher||a.edge&&dis<(lo?3.8:5.7)
    let o=next(a.team,a.peasant,swordAttack?2:!a.archer&&dis<(lo?5.15:7.8)?1:0);n++
    o.position.set(a.x,earth(a.x,a.d),-a.d);o.rotation.y=a.yaw
@@ -511,7 +526,7 @@ export function theater(canvas,imgs){
    for(let j=0;j<(volley(e.k)?6:3);j++){
     const a=e.arrows[Math.floor((j+.5)*e.arrows.length/(volley(e.k)?6:3))]
     const u={team:0,x:a.fromX+e.side*Math.max(0,e.age-.43)*1.6,d:a.fromD,yaw:Math.atan2(a.x-a.fromX,a.fromD-a.d),archer:true,phase:t*5,strike:e.age<0?0:clamp(e.age/.08)}
-    if(inView(u.x,u.d))crowd.use(u)
+    if(inView(u.x,u.d))crowd.use(u,u.phase,crowdView)
    }
   }
   crowd.flush()
@@ -545,7 +560,7 @@ export function theater(canvas,imgs){
  // especially while all 1 km of reserve props and the HQ are hidden.
  front.matrixWorldAutoUpdate=false
  function draw(t,r,b,view='play',start=false,guides=true,poseFraction=0){
-  let camera=battle(r,t,start,view==='play'?poseFraction:0),scene=front
+  let camera=battle(r,t,start,view==='play'?poseFraction:0,view==='play'),scene=front
   range(r,!start&&guides)
   if(view!=='play'){
    const side=view==='side'
@@ -558,7 +573,7 @@ export function theater(canvas,imgs){
   camera.updateMatrixWorld()
   land.clip(camera,lo)
   if(lo){
-   viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+   if(camera!==cam)viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
    // Instance batches bypass Three's normal mesh frustum tests. Reject
    // only whole footprints and smoke puffs outside all six view planes.
    clipInstances(pads,viewVolume,groundBounds)
@@ -570,6 +585,10 @@ export function theater(canvas,imgs){
    child.updateMatrixWorld()
    child.selectBody?.()
   }
+  // Riders belong to the horse, so their joint matrices become current
+  // only after the parent has moved and posed.
+  if(mount.visible)sam.selectBody?.()
+  if(captain.visible)outrider.selectBody?.()
   gpu.render(scene,camera)
  }
  // Upload common rig/weapon families once on the final quality setting.
@@ -579,6 +598,10 @@ export function theater(canvas,imgs){
   if(lo&&!batch){
    batch=true
    for(const pool of fighters.values())for(const actor of pool)batchBody(actor,viewVolume)
+  }
+  if(lo&&!ridersBatched){
+   ridersBatched=true
+   for(const actor of [sam,outrider,...retinue.map(o=>o.actor)])batchBody(actor,viewVolume)
   }
   const camera=battle(line,0,false)
   activeRange(pads.instanceMatrix,pads.count);activeRange(plume.instanceMatrix,plume.count)
@@ -610,7 +633,8 @@ export function theater(canvas,imgs){
   const restore=[]
   // Include the instanced curtains and supports so the approach to the
   // headquarters doesn't need a new textured shader or instance buffers.
-  for(const group of [scenery.hq,...land.flags.map(item=>item.group)]){
+  for(const {actor,side} of retinue)actor.pose({time:0,step:0,weapon:side?'spear':'none'})
+  for(const group of [scenery.hq,captain,...retinue.map(o=>o.actor),...land.flags.map(item=>item.group)]){
    const previous=group.visible
    group.visible=true
    restore.push(()=>{group.visible=previous})
@@ -624,6 +648,9 @@ export function theater(canvas,imgs){
    child.updateMatrixWorld()
    child.selectBody?.(true)
   }
+  sam.selectBody?.(true)
+  outrider.selectBody?.(true)
+  rain.prepare()
   crowd.prepare()
   gpu.setScissor(0,0,1,1)
   gpu.setScissorTest(true)

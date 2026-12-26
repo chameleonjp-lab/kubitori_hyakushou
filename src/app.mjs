@@ -1,20 +1,20 @@
 import {newSeed} from './core/sortie.mjs'
 import {sortieText} from './i18n/sortie.mjs?v=muster1'
-import {checkpoint,checkpointKey,randomKey,halfway} from './core/checkpoint.mjs?v=sortie1'
+import {checkpoint,checkpointKey,randomKey,halfway} from './core/checkpoint.mjs?v=field2'
 import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
-import {description,openingLength,orderAt} from './render/opening.mjs?v=muster1'
+import {description,openingLength,orderAt} from './render/opening.mjs?v=field2'
 import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=strike1'
-import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs?v=sortie1'
+import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs?v=field2'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
 import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=camp1'
 import {brush,rankBrush,clearBrush} from './ui/brush.mjs'
-import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs'
-import {entryTime,entryView} from './core/entry.mjs?v=sortie1'
-import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs?v=sortie1'
-import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=muster1'
-import {theater} from './render/paint.mjs?v=muster1'
+import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs?v=field2'
+import {entryTime,entryView} from './core/entry.mjs?v=field2'
+import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs?v=field2'
+import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=field2'
+import {theater} from './render/paint.mjs?v=field2'
 const countStart=setupStarts(window),camp=checkpoint(),randomCamp=checkpoint(undefined,true)
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let playedMoves=0
@@ -148,6 +148,30 @@ function dialog(era,title,desc,options){
  }
 }
 const milestone=$('#milestone'),passage=$('#passage')
+// Paint the first counters and sector banner while the opening is being
+// uploaded. A font load alone does not warm up their first WebKit layout.
+// The HUD and controls stay hidden. Return the real nodes before play.
+async function withLabels(prime){
+ const sample=document.createElement('div'),status=$('#status')
+ const targets=[status,passage]
+ const slots=targets.map(el=>[el,el.nextSibling])
+ sample.setAttribute('aria-hidden','true')
+ sample.inert=true
+ sample.className='prepareLabels'
+ $('#where').textContent=lang.zones[0]+' · '+lang.left+' '+metres(edge)
+ $('#distance').textContent=lang.distance+' '+metres(0)
+ $('#evades').textContent=lang.dodges+' '+evadesText(0)
+ passage.innerHTML='<small>'+sector+' m</small><strong>'+lang.shouts[0]+'</strong>'
+ passage.hidden=false
+ sample.append(...targets)
+ $('#game').append(sample)
+ try{await prime()}finally{
+  passage.hidden=true
+  passage.replaceChildren()
+  for(const [el,sibling] of slots)$('#hud').insertBefore(el,sibling)
+  sample.remove()
+ }
+}
 // Announce a first crossing only. The simulation's sector never decreases,
 // so neither a retreat nor a resume can replay the signal.
 let shoutUntil=-1
@@ -348,7 +372,7 @@ function finishFall(){
  refreshCamp()
  fx('result',r.next)
 }
-function update(){
+function update(present){
  if(mode==='opening'){
   t+=dt
   if(t>=openingLength-1e-7){t=0;mode='run'}
@@ -356,7 +380,7 @@ function update(){
  }
  if(mode==='run'){
   const prior=r.cp
-  step(r,battleEvent)
+  step(r,battleEvent,present)
   // Follow the actual pose change, including early and buffered inputs.
   const moves=r.performances[0]+r.performances[1]+r.performances[2]
   if(moves!==playedMoves){
@@ -478,7 +502,7 @@ function loop(now){
    handle(v);if(v.type==='down')accepted=true
   }
   if(mode==='run'&&r.held!=null&&!held.has(r.held)&&!queue.some(v=>v.id===r.held))release(r,r.held)
-  acc-=dt;update()
+  acc-=dt;update(acc+1e-10<dt)
  }
  frameBegin=entered
  renderBegin=performance.now()
@@ -588,19 +612,24 @@ try{
   stage.draw(0,line,null,'play',true)
   await stage.prepared()
  }
- await prime()
+ await withLabels(prime)
  progress.value=5
  if(!low&&stage.gpu){
   // Measure sustained draw cost after upload and compilation. Some WebKit
   // devices mask the adapter name. Avoid the first in-battle material swap.
-  const elapsed=[]
+  // The GPU fence is sampled once per animation frame, so its elapsed
+  // time can move by one frame on identical hardware. Also measure the
+  // synchronous part: if it alone exceeds a 60 Hz frame on two draws,
+  // select the prewarmed lightweight path before enabling input.
+  const elapsed=[],submit=[]
   for(let i=0;i<3;i++){
    const begin=performance.now()
    stage.draw(0,line,null,'play',true)
+   submit.push(performance.now()-begin)
    await stage.prepared()
    elapsed.push(performance.now()-begin)
   }
-  if(elapsed.sort((a,b)=>a-b)[1]>40){
+  if(elapsed.sort((a,b)=>a-b)[1]>40||submit.sort((a,b)=>a-b)[1]>1000/60){
    low=true
    resize()
    await prime()

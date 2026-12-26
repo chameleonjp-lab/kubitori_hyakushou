@@ -14,9 +14,16 @@ async function check(browser){
  await page.addInitScript(key=>{
   localStorage.setItem(key,'10444')
   const history=window.gaugeSteps=[]
+  window.labelsPrepared=false
   new MutationObserver(records=>{
-   for(const record of records)if(record.target.id==='musterGauge')history.push(record.target.value)
-  }).observe(document,{subtree:true,attributeFilter:['value']})
+   const samples=document.querySelector('.prepareLabels')
+   if(samples?.inert&&samples.getAttribute('aria-hidden')==='true'
+    &&samples.querySelector('#status')&&samples.querySelector('#passage strong')
+    &&document.querySelector('#hud')?.hidden&&document.querySelector('#start')?.disabled){
+    window.labelsPrepared=true
+   }
+   for(const record of records)if(record.type==='attributes'&&record.target.id==='musterGauge')history.push(record.target.value)
+  }).observe(document,{subtree:true,childList:true,attributeFilter:['value']})
  },camp)
  let blocked,missing
  await page.route('**/*',async route=>{
@@ -39,6 +46,12 @@ async function check(browser){
  const ready=async()=>{
   await page.waitForSelector('#start:enabled',{timeout:60000})
   assert(await page.isHidden('#preparation'))
+  assert(await page.evaluate(()=>labelsPrepared))
+  assert.equal(await page.locator('.prepareLabels').count(),0)
+  assert.equal(await page.locator('#hud > #status + #nextGuide').count(),1)
+  assert.equal(await page.locator('#hud > #passage + #milestone').count(),1)
+  assert(await page.isHidden('#passage'))
+  assert.equal(await page.locator('#passage').textContent(),'')
   assert(await page.locator('#continue').isEnabled())
   assert(await page.locator('#random').isEnabled())
   assert.equal(await page.evaluate(key=>localStorage.getItem(key),camp),'10444')

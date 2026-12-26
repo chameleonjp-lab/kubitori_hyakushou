@@ -56,6 +56,15 @@ for(const d of [0,433,433.5,428,905,914,899,500,0]){
 }
 
 const rain=new T.Scene(),render=barrage(rain),r=runner()
+// The scissored warm-up must never leave flames in the opening or
+// normal volleys. Reuse exactly the same buffers on a later fire volley.
+const flames=rain.children.filter(m=>m.geometry?.type==='OctahedronGeometry')
+assert.equal(flames.length,2)
+const matrices=flames.map(m=>m.instanceMatrix)
+render.prepare()
+assert(flames.every(m=>m.visible&&m.count===1))
+render(r,()=>{},true)
+assert(flames.every(m=>!m.visible&&m.count===0))
 for(let i=0;i<360&&!r.focus?.released;i++)step(r)
 assert(r.focus?.released)
 const e=r.shots[0],flight=rain.children[0]
@@ -67,3 +76,14 @@ render(r,()=>{},false,()=>false)
 assert.equal(flight.count,0)
 render(r,()=>{},false,()=>true)
 assert.equal(flight.count,e.arrows.length)
+
+assert(flames.every(m=>!m.visible&&m.count===0))
+e.age=.1
+const fire={...e,k:13}
+render({...r,shots:[fire]},()=>{},false,()=>true)
+for(const [i,m] of flames.entries()){
+ assert(m.visible&&m.count===flight.count&&m.count>0)
+ assert.equal(m.instanceMatrix,matrices[i])
+}
+render(r,()=>{},false,()=>true)
+assert(flames.every(m=>!m.visible&&m.count===0))
