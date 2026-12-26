@@ -3,7 +3,7 @@ import {fieldCulling} from './culling.mjs?v=sortie1'
 import {plan,obstacle,laneAt,lowHeight,timber} from '../core/front.mjs'
 import {haze} from './lighting.mjs'
 import * as T from '../../vendor/three/three.mjs'
-import {earth,keyed as rand,clamp,edge} from '../core/sim.mjs'
+import {earth,keyed as rand,clamp,edge} from '../core/sim.mjs?v=sortie1'
 const {sin,cos,PI}=Math
 export const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const wood=new T.MeshLambertMaterial({color:0x71432a})
@@ -361,6 +361,7 @@ export function ground(scene,tex,duel=false){
  // the instance buffer until the visible set actually changes.
  const stone=new T.Sphere(V(),.23)
  function clipRocks({rocks,matrices,selected},low){
+  if(!low&&rocks.count===selected.length)return
   let changed=false
   for(let i=0;i<selected.length;i++){
    stone.center.fromArray(matrices,16*i+12)
@@ -370,7 +371,9 @@ export function ground(scene,tex,duel=false){
   if(!changed)return
   rocks.count=0
   for(let i=0;i<selected.length;i++){
-   if(selected[i])rocks.instanceMatrix.array.set(matrices.subarray(i*16,i*16+16),16*rocks.count++)
+   if(!selected[i])continue
+   const dest=16*rocks.count++
+   for(let j=0;j<16;j++)rocks.instanceMatrix.array[dest+j]=matrices[16*i+j]
   }
   activeRange(rocks.instanceMatrix,rocks.count)
  }

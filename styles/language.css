@@ -123,7 +123,7 @@ nav #continue{color:#ffe3a2;max-width:390px}
 #menu nav :is(button,a){min-width:0;padding-inline:6px;gap:.28em;white-space:normal;overflow-wrap:anywhere;text-wrap:balance}
 #menu nav :is(#more,#continue){grid-column:1/-1}
 #menu nav #continue{justify-self:center;width:94%;margin:0}
-#home:has(~ #overlay:not([hidden])) #locale{z-index:0}
+#home[inert] #locale{z-index:0}
 #options button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 html:not(:lang(ja)) #menu nav :is(#how,#settings) svg{display:none}
 html:not(:lang(ja)) #menu .sorties.unlocked .brush{font-size:clamp(15px,min(4.8vw,3.4dvh),30px);white-space:normal;overflow-wrap:anywhere}
@@ -133,3 +133,14 @@ html:not(:lang(ja)) #menu .sorties.unlocked .brush{font-size:clamp(15px,min(4.8v
  #menu nav #continue{min-height:35px;font-size:13px}
  #menu nav #more{min-height:32px}
 }
+
+#options.settings{flex-direction:column;align-items:center;gap:2px}
+#options.settings button:not(.brush){width:96%;justify-content:space-between;text-align:left;min-height:49px;line-height:1.3}
+#options.settings button:not(.brush):after{
+ content:'';flex:none;width:43px;height:24px;border-radius:20px;border:1px solid #61371d;
+ background:radial-gradient(circle at 11px center,#fff2cb 7px,transparent 8px),#776350;
+ box-shadow:inset 0 1px 4px #331b1070
+}
+#options.settings button.on:after{background:radial-gradient(circle at 30px center,#fff2cb 7px,transparent 8px),#a42512}
+#options.settings .brush{margin-top:10px}
+#options.settings button:focus-visible{outline:2px solid #71381e;outline-offset:1px}

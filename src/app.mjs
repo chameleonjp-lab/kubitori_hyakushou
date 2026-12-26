@@ -4,16 +4,16 @@ import {checkpoint,checkpointKey,randomKey,halfway} from './core/checkpoint.mjs?
 import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
-import {description,openingLength,orderAt} from './render/opening.mjs'
+import {description,openingLength,orderAt} from './render/opening.mjs?v=sortie1'
 import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=strike1'
 import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs?v=sortie1'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
 import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=camp1'
 import {brush,rankBrush,clearBrush} from './ui/brush.mjs'
 import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs'
-import {entryTime,entryView} from './core/entry.mjs'
+import {entryTime,entryView} from './core/entry.mjs?v=sortie1'
 import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs?v=sortie1'
-import {openingRecord,runRecord,stallNote} from './core/frames.mjs'
+import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=sortie1'
 import {theater} from './render/paint.mjs?v=sortie1'
 const countStart=setupStarts(window),camp=checkpoint(),randomCamp=checkpoint(undefined,true)
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
@@ -48,7 +48,7 @@ function remember(count){
  if(count<=learned)return
  recall()
  if(count<=learned)return
- if(count===plan.length&&!cleared)save(clearKey,'pending')
+ if(count===plan.length&&!cleared&&load(clearKey)!=='yes')save(clearKey,'pending')
  learned=count
  try{localStorage.setItem(routeKey,String(count))}catch{}
 }
@@ -138,7 +138,13 @@ function resize(){
  w=rect.width;h=rect.height
  stage?.resize(w,h,low)
 }
+let menuSource=null
 function dialog(era,title,desc,options){
+ if(mode==='home'&&!$('#home').inert){
+  menuSource=document.activeElement
+  $('#home').inert=true
+ }
+ $('#options').classList.remove('settings')
  $('article').scrollTop=0;$('#overlay').hidden=false;$('#eyebrow').textContent=era;$('h2').textContent=title;$('#desc').innerHTML=desc
  $('#options').replaceChildren()
  for(let [label,fn] of options){
@@ -159,7 +165,10 @@ function signal(saved){
  if(dangerRange(r)||markUntil>r.time)return
  passage.dataset.stage=String(n)
  const caption=saved?' · '+campText(lang.locale).saved:''
- passage.innerHTML='<small>'+r.cp+' m'+caption+'</small><strong>'+lang.shouts[n-1]+'</strong>'
+ // Named troop warnings belong to the fixed route. A shuffled wave can
+ // open with a completely different weapon at these three landmarks.
+ const call=r.shuffleSeed&&(n===2||n===3||n===5)?lang.zones[n]:lang.shouts[n-1]
+ passage.innerHTML='<small>'+r.cp+' m'+caption+'</small><strong>'+call+'</strong>'
  passage.hidden=false
  passage.style.opacity='1'
  shoutUntil=r.time+1.18
@@ -191,9 +200,11 @@ function dismissEnding(){
  clearShare();tale.reset();$('#gate').hidden=true;$('#goldDust').replaceChildren()
 }
 function home(){
+ $('#home').inert=false
  dismissEnding()
  recording=null;runStats=null;lastStall=null
  $('#game').classList.remove('opening','cleared','failed','falling','entering');fall=null;entry=0;mode='home';paused=false;reset();r=null;quiet();heading();$('#overlay').hidden=true;$('#home').hidden=false;field.hidden=$('#hud').hidden=true
+ menuSource?.focus({preventScroll:true});menuSource=null
 }
 function score(){
  return `<div class="score"><div>${lang.distance}<strong>${metres(r.d)}</strong></div><div>${lang.dodges}<strong>${evadesText(r.next)}</strong></div></div>`
@@ -264,6 +275,7 @@ function continueRun(){
 }
 function start(saved=null,random=!!r?.shuffleSeed){
  if(!ready||!['home','failed','done'].includes(mode))return
+ $('#home').inert=false;menuSource=null
  dismissEnding()
  recall()
  const retry=mode==='failed'||saved!==null
@@ -293,8 +305,15 @@ function guideOptions(redraw,random){
 }
 function settings(){
  hints=normalHints
+ const index=[...document.querySelectorAll('#options.settings button')].indexOf(document.activeElement)
  dialog(lang.era,words().settings,'<p>'+lang.learned+'</p>',[
-  [lang.back,home],...guideOptions(settings,false),[sound?lang.mute:lang.unmute,()=>{toggle();settings()}]])
+  ...guideOptions(settings,false),[sound?lang.mute:lang.unmute,()=>{toggle();settings()}],[lang.back,home]])
+ const panel=$('#options')
+ panel.className='settings'
+ panel.firstElementChild.className=''
+ panel.lastElementChild.className='brush'
+ ;[normalHints,showNext,sound].forEach((on,i)=>panel.children[i].classList.toggle('on',on))
+ panel.children[Math.max(0,index)].focus({preventScroll:true})
 }
 function pausePanel(){
  dialog(lang.era,lang.pause,(mode==='opening'?description(t)+'<br>':'')+score(),[
@@ -498,7 +517,11 @@ window.addEventListener('touchend',e=>{
  for(const id of held)if(typeof id==='number')input('up',id,-1,0,0,e.timeStamp)
 },true)
 window.onkeydown=window.onkeyup=e=>{
- if(e.code==='Escape')return pause()
+ if(e.code==='Escape'){
+  if(e.type!=='keydown'||e.repeat)return
+  if(mode==='home'&&$('#home').inert&&ready)return home()
+  return pause()
+ }
  if(mode==='entry'&&!paused&&entry>=entryTime&&e.code==='Space'&&e.target?.tagName!=='BUTTON'){
   e.preventDefault();if(e.type==='keydown'&&!e.repeat)turnLeaf()
   return

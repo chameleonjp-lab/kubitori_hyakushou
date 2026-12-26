@@ -1,6 +1,6 @@
 // The entrance is already won. Continue the stride inside the curtain
 // without touching the score or advancing the hazard simulation.
-import {clamp,speed} from './sim.mjs'
+import {clamp,speed} from './sim.mjs?v=sortie1'
 import {strideRate} from '../models/farmer.mjs'
 
 export const entryTime=2.4
