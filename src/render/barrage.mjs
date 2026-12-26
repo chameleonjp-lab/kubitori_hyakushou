@@ -1,9 +1,9 @@
 import {activeRange} from './upload.mjs'
 // Instance every shaft and its fletching, including arrows left in the earth.
 import * as T from '../../vendor/three/three.mjs'
-import {arrows} from './opening.mjs'
-import {arrowPose,clamp} from '../core/sim.mjs'
-import {V} from './land.mjs'
+import {arrows} from './opening.mjs?v=sortie1'
+import {arrowPose,clamp} from '../core/sim.mjs?v=sortie1'
+import {V} from './land.mjs?v=sortie1'
 const up=V(0,1,0)
 const {sin}=Math
 export function barrage(scene){
@@ -16,13 +16,16 @@ export function barrage(scene){
  const trails=new T.LineSegments(lines,new T.LineBasicMaterial({color:0xffedb8,transparent:true,opacity:.46,depthWrite:false}))
  trails.frustumCulled=false;scene.add(trails)
  const obj=new T.Object3D(),v=V(),p=new Float64Array(6)
- return function draw(r,dust,start){
+ return function draw(r,dust,start,inView){
   let streaks=0
   flight.count=sparks.count=glow.count=0
   if(!start)for(const e of r.shots){
-   if(!e.arrows)continue
+   if(!e.arrows||e.age<0)continue
    for(let i=0;i<e.arrows.length;i++){
     const a=e.arrows[i]
+    // A landed rain shaft is fixed. Skip the pose, transforms and fire
+    // particles once its entire length is outside the chase camera.
+    if(a.rain&&e.age>=a.arrival&&inView&&!inView(a.x,a.d,1.8))continue
     if(flight.count>=512||!arrowPose(a,e.age,p))continue
     const dx=p[3]-p[0],dy=p[4]-p[1],dz=p[5]-p[2]
     const air=e.age<a.arrival,age=e.age-a.arrival

@@ -1,19 +1,21 @@
-import {checkpoint,checkpointKey,halfway} from './core/checkpoint.mjs?v=strike1'
+import {newSeed} from './core/sortie.mjs'
+import {sortieText} from './i18n/sortie.mjs'
+import {checkpoint,checkpointKey,randomKey,halfway} from './core/checkpoint.mjs?v=sortie1'
 import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
-import {description,openingLength,orderAt} from './render/opening.mjs'
+import {description,openingLength,orderAt} from './render/opening.mjs?v=sortie1'
 import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=strike1'
-import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs?v=strike1'
+import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs?v=sortie1'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
 import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=camp1'
 import {brush,rankBrush,clearBrush} from './ui/brush.mjs'
 import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs'
-import {entryTime,entryView} from './core/entry.mjs'
-import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs?v=strike1'
-import {openingRecord,runRecord,stallNote} from './core/frames.mjs'
-import {theater} from './render/paint.mjs?v=strike1'
-const countStart=setupStarts(window),camp=checkpoint()
+import {entryTime,entryView} from './core/entry.mjs?v=sortie1'
+import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs?v=sortie1'
+import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=sortie1'
+import {theater} from './render/paint.mjs?v=sortie1'
+const countStart=setupStarts(window),camp=checkpoint(),randomCamp=checkpoint(undefined,true)
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let playedMoves=0
 let recording,runStats,fall,stage,backdropReady=false,hints=true,lastStall=null
@@ -24,24 +26,36 @@ const tale=chronicle($('#tale'),$('#lines'),$('#turnPage'))
 // Contacts are cleared in order. A single frontier per route is sufficient.
 // Keep it separate from the current score and never skip an encounter.
 const routeKey='sekigahara/learned-1000-v1'
-let learned=0
+const clearKey='sekigahara/cleared-1000-v1',nextKey='sekigahara/preview',guideKey='sekigahara/guides'
+const words=()=>sortieText(lang.locale)
+function load(key){try{return localStorage.getItem(key)}catch{return null}}
+function save(key,value){try{localStorage.setItem(key,value)}catch{}}
+let learned=0,cleared=load(clearKey)==='yes'
+let showNext=load(nextKey)!=='off',normalHints=load(guideKey)!=='off'
+function unlockSortie(){
+ cleared=true
+ save(clearKey,'yes')
+}
 function recall(){
  try{
   const n=Number(localStorage.getItem(routeKey))
   if(Number.isInteger(n)&&n>learned&&n<=plan.length)learned=n
  }catch{}
 }
+// Older versions saved all 66 dodges and removed the camp on entry.
+if(!cleared&&load(clearKey)===null&&load(routeKey)===String(plan.length)&&!camp.available())unlockSortie()
 function remember(count){
  if(count<=learned)return
  recall()
  if(count<=learned)return
+ if(count===plan.length&&!cleared&&load(clearKey)!=='yes')save(clearKey,'pending')
  learned=count
  try{localStorage.setItem(routeKey,String(count))}catch{}
 }
 const preview=$('#nextGuide'),square=$('#nextGuide i'),symbol=$('#nextGuide use')
 let previous=-1
 function previewNext(){
- const index=mode==='run'&&hints&&!paused&&r.next<learned?r.next:-1
+ const index=mode==='run'&&!r.shuffleSeed&&showNext&&!paused&&r.next<learned?r.next:-1
  if(previous===index)return
  previous=index;preview.hidden=index===-1
  if(preview.hidden)return
@@ -62,22 +76,36 @@ function toggle(){sound=!sound;try{localStorage.setItem('sekigahara/sound',sound
  unlock(sound);soundLabel()
 }
 function refreshCamp(){
- const available=camp.available()
+ const normal=camp.available(),random=cleared&&randomCamp.available()
  for(const button of document.querySelectorAll('#continue,#options .continue')){
+  const homeButton=button.id==='continue'
+  const available=homeButton?normal||random:r?.shuffleSeed?random:normal
   button.hidden=!available
   button.disabled=!ready||!available
-  button.textContent=campText(lang.locale).resume
+  const black=homeButton?random&&!normal:r?.shuffleSeed
+  button.textContent=campText(lang.locale).resume+(black?' · '+words().random:'')
  }
 }
 function heading(){
  refreshCamp()
- $('#start').textContent=ready?lang.start:lang.loading
+ $('#random').hidden=!cleared
+ $('.sorties').classList.toggle('unlocked',cleared)
+ for(const [id,name] of [['#start',words().normal],['#random',words().random]]){
+  const button=$(id)
+  button.disabled=!ready
+  button.textContent=ready?lang.start:lang.loading
+  if(cleared){
+   const tag=document.createElement('small')
+   tag.textContent=name
+   button.append(tag)
+  }
+ }
 }
 function help(){
  const tips=[lang.rollTip,lang.jumpTip,lang.stepTip]
  dialog(lang.era,lang.how,`<p>${lang.goal}</p>
   <p>${moves().map((name,i)=>`<b>${name}</b> · ${tips[i]}`).join('<br>')}</p>
-  <p>${lang.learned}</p><p>${lang.risk}</p>
+  <p>${lang.learned}</p><p>${words().help}</p><p>${lang.risk}</p>
   <p>← ${lang.step}　${lang.keyboard} · ${lang.jump}　→ ${lang.roll}</p>`,[[lang.back,home]])
 }
 const originalOrder=$('#bounty').innerHTML
@@ -86,6 +114,7 @@ function translate(){
  $('#menu .era span').textContent=lang.era
  $('.premise').replaceChildren(lang.pitch,document.createElement('br'),lang.pitch2)
  $('#how span').textContent=lang.how
+ $('#settings span').textContent=words().settings
  $('#share').textContent=lang.share
  $('#share').href=intent()
  $('#more span').textContent=lang.more
@@ -109,7 +138,13 @@ function resize(){
  w=rect.width;h=rect.height
  stage?.resize(w,h,low)
 }
+let menuSource=null
 function dialog(era,title,desc,options){
+ if(mode==='home'&&!$('#home').inert){
+  menuSource=document.activeElement
+  $('#home').inert=true
+ }
+ $('#options').classList.remove('settings')
  $('article').scrollTop=0;$('#overlay').hidden=false;$('#eyebrow').textContent=era;$('h2').textContent=title;$('#desc').innerHTML=desc
  $('#options').replaceChildren()
  for(let [label,fn] of options){
@@ -130,7 +165,10 @@ function signal(saved){
  if(dangerRange(r)||markUntil>r.time)return
  passage.dataset.stage=String(n)
  const caption=saved?' · '+campText(lang.locale).saved:''
- passage.innerHTML='<small>'+r.cp+' m'+caption+'</small><strong>'+lang.shouts[n-1]+'</strong>'
+ // Named troop warnings belong to the fixed route. A shuffled wave can
+ // open with a completely different weapon at these three landmarks.
+ const call=r.shuffleSeed&&(n===2||n===3||n===5)?lang.zones[n]:lang.shouts[n-1]
+ passage.innerHTML='<small>'+r.cp+' m'+caption+'</small><strong>'+call+'</strong>'
  passage.hidden=false
  passage.style.opacity='1'
  shoutUntil=r.time+1.18
@@ -145,7 +183,7 @@ function dismissMark(){
 // the counter has advanced. Pausing never fires this event.
 function battleEvent(name,e){
  if(name!=='clear')return fx(name,e)
- remember(r.next)
+ if(!r.shuffleSeed)remember(r.next)
  const fifth=r.next>0&&r.next%5===0
  fx(name,e,fifth)
  if(!fifth)return
@@ -162,9 +200,11 @@ function dismissEnding(){
  clearShare();tale.reset();$('#gate').hidden=true;$('#goldDust').replaceChildren()
 }
 function home(){
+ $('#home').inert=false
  dismissEnding()
  recording=null;runStats=null;lastStall=null
  $('#game').classList.remove('opening','cleared','failed','falling','entering');fall=null;entry=0;mode='home';paused=false;reset();r=null;quiet();heading();$('#overlay').hidden=true;$('#home').hidden=false;field.hidden=$('#hud').hidden=true
+ menuSource?.focus({preventScroll:true});menuSource=null
 }
 function score(){
  return `<div class="score"><div>${lang.distance}<strong>${metres(r.d)}</strong></div><div>${lang.dodges}<strong>${evadesText(r.next)}</strong></div></div>`
@@ -172,7 +212,8 @@ function score(){
 function enterCamp(){
  if(!r.entered||r.d<edge||mode!=='run')return
  // Freeze the score at the threshold. Only the presentation clock moves.
- camp.clear()
+ unlockSortie()
+ activeCamp().clear()
  mode='entry';entry=0;queue=[];held.clear();dismissMark()
  $('#game').classList.add('entering')
  $('#gate').innerHTML=japanese()?clearBrush():lang.gate;$('#gate').hidden=false
@@ -180,7 +221,8 @@ function enterCamp(){
  quiet(false);fx('finish')
 }
 function campNote(){
- return r.resumed?'<div class="campNote">'+campText(lang.locale).note+'</div>':''
+ const notes=[r.shuffleSeed&&words().random,r.resumed&&campText(lang.locale).note].filter(Boolean)
+ return notes.length?'<div class="campNote">'+notes.join(' · ')+'</div>':''
 }
 function victory(){
  mode='done'
@@ -218,25 +260,60 @@ function turnLeaf(){
  if(entry<secondLeaf)openLeaf(secondLeaf)
  else victory()
 }
-function continueRun(){
- const saved=camp.resume()
- if(!saved)return refreshCamp()
+function activeCamp(){return r?.shuffleSeed?randomCamp:camp}
+function resumeCamp(slot){
+ const saved=slot.resume()
+ if(!saved)return home()
  start(saved)
 }
-function start(saved=null){
+function continueRun(){
+ if(mode!=='home')return resumeCamp(activeCamp())
+ if(!cleared||!randomCamp.available())return resumeCamp(camp)
+ if(!camp.available())return resumeCamp(randomCamp)
+ dialog(lang.era,campText(lang.locale).resume,'',[
+  [words().normal,()=>resumeCamp(camp)],[words().random,()=>resumeCamp(randomCamp)],[lang.back,home]])
+}
+function start(saved=null,random=!!r?.shuffleSeed){
  if(!ready||!['home','failed','done'].includes(mode))return
+ $('#home').inert=false;menuSource=null
  dismissEnding()
  recall()
  const retry=mode==='failed'||saved!==null
  if(!retry||!recording)recording=openingRecord()
  fall=null;entry=0;quiet(false)
- lastStall=null;runStats=runRecord();playedMoves=0;r=saved??runner();t=r.time
+ lastStall=null;runStats=runRecord();playedMoves=0
+ r=saved??runner(random&&cleared?{shuffleSeed:newSeed()}:{})
+ hints=r.shuffleSeed?true:normalHints
+ t=r.time
  lastMetre=lastCount=lastGauge=-1;previous=-1;preview.hidden=true
  $('#game').classList.remove('cleared','failed','falling','entering')
  $('#home').hidden=true;$('#overlay').hidden=true;field.hidden=$('#hud').hidden=false
  mode=retry?'run':'opening'
  countStart()
  reset();unlock(sound);fx('battle',retry?openingLength+r.time:0,r.next);paint()
+}
+function guideOptions(redraw,random){
+ const options=[[hints?lang.hide:lang.show,()=>{
+  hints=!hints
+  if(!random){normalHints=hints;save(guideKey,hints?'on':'off')}
+  redraw()
+ }]]
+ if(!random)options.push([showNext?words().hideNext:words().showNext,()=>{
+  showNext=!showNext;save(nextKey,showNext?'on':'off');redraw()
+ }])
+ return options
+}
+function settings(){
+ hints=normalHints
+ const index=[...document.querySelectorAll('#options.settings button')].indexOf(document.activeElement)
+ dialog(lang.era,words().settings,'<p>'+lang.learned+'</p>',[
+  ...guideOptions(settings,false),[sound?lang.mute:lang.unmute,()=>{toggle();settings()}],[lang.back,home]])
+ const panel=$('#options')
+ panel.className='settings'
+ panel.firstElementChild.className=''
+ panel.lastElementChild.className='brush'
+ ;[normalHints,showNext,sound].forEach((on,i)=>panel.children[i].classList.toggle('on',on))
+ panel.children[Math.max(0,index)].focus({preventScroll:true})
 }
 function pausePanel(){
  dialog(lang.era,lang.pause,(mode==='opening'?description(t)+'<br>':'')+score(),[
@@ -247,7 +324,7 @@ function pausePanel(){
  if(mode==='entry'&&entry>=entryTime)tale.show(entry)
  paint()}],
  [sound?lang.mute:lang.unmute,()=>{toggle();quiet();pausePanel()}],
- [hints?lang.hide:lang.show,()=>{hints=!hints;pausePanel()}],
+ ...guideOptions(pausePanel,!!r.shuffleSeed),
  ...(lastStall?[[lang.stall,()=>dialog(lang.era,lang.stall,lastStall,[[lang.back,pausePanel]])]]:[]),
  ...(mode!=='opening'?[[lang.runStats,()=>dialog(lang.era,lang.runStats,score()+runStats.report(),[[lang.back,pausePanel]])]]:[]),
  [lang.openingStats,()=>dialog(lang.era,lang.openingStats,recording.report(),[[lang.back,pausePanel]])],[lang.home,home]])
@@ -293,7 +370,7 @@ function update(){
    if(r.a>=0&&!r.hit)fx('move',r.a)
   }
   if(!r.hit&&!r.entered&&r.cp>prior){
-   const saved=r.cp===halfway&&camp.save(r)
+   const saved=r.cp===halfway&&activeCamp().save(r)
    signal(saved)
   }
   const near=threat()
@@ -440,7 +517,11 @@ window.addEventListener('touchend',e=>{
  for(const id of held)if(typeof id==='number')input('up',id,-1,0,0,e.timeStamp)
 },true)
 window.onkeydown=window.onkeyup=e=>{
- if(e.code==='Escape')return pause()
+ if(e.code==='Escape'){
+  if(e.type!=='keydown'||e.repeat)return
+  if(mode==='home'&&$('#home').inert&&ready)return home()
+  return pause()
+ }
  if(mode==='entry'&&!paused&&entry>=entryTime&&e.code==='Space'&&e.target?.tagName!=='BUTTON'){
   e.preventDefault();if(e.type==='keydown'&&!e.repeat)turnLeaf()
   return
@@ -457,8 +538,13 @@ $('#talePause').onclick=pause
 $('#endSound').onclick=()=>{if(mode==='done'){toggle();if(sound)fx('triumph')}}
 $('#continue').onclick=continueRun
 window.addEventListener('pageshow',refreshCamp)
-window.addEventListener('storage',e=>{if(e.key===checkpointKey||e.key===null)refreshCamp()})
-$('#start').onclick=()=>start();$('#pause').onclick=pause
+window.addEventListener('storage',e=>{
+ if(e.key===clearKey&&e.newValue==='yes'){cleared=true;heading()}
+ if(e.key===checkpointKey||e.key===randomKey||e.key===null)refreshCamp()
+})
+$('#settings').onclick=settings
+$('#random').onclick=()=>{if(cleared)start(null,true)}
+$('#start').onclick=()=>start(null,false);$('#pause').onclick=pause
 $('.sound').onclick=toggle;setupLanguage(translate)
 $('#how').onclick=help
 field.addEventListener('webglcontextlost',e=>{e.preventDefault();if(mode==='done'||mode==='entry'&&entry>=entryTime)return;pause();dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])})

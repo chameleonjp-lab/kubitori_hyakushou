@@ -1,17 +1,17 @@
 import {activeRange} from './upload.mjs'
-import {attackRanges} from './ranges.mjs?v=strike1'
-import {barrage} from './barrage.mjs'
+import {attackRanges} from './ranges.mjs?v=sortie1'
+import {barrage} from './barrage.mjs?v=sortie1'
 import {volley,laneAt} from '../core/front.mjs'
 import {fieldMaterials,lacquer} from './lighting.mjs?v=walk1'
-import {mobilize,openingLength,charge} from './opening.mjs'
+import {mobilize,openingLength,charge} from './opening.mjs?v=sortie1'
 import * as T from '../../vendor/three/three.mjs'
 import {farmer} from '../models/farmer.mjs'
 import {warrior} from '../models/warrior.mjs?v=v142a'
 import {horse} from '../models/horse.mjs'
 import {katana} from '../models/hands.mjs'
 import {sockets,fieldBlade} from '../models/sword.mjs'
-import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=strike1'
-import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs'
+import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=sortie1'
+import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=sortie1'
 
 const {PI,sin,cos,abs,hypot}=Math
 const vector=([x,y,d])=>V(x,y,-d)
@@ -128,6 +128,12 @@ export function battalion(scene){
  const dummy=new T.Object3D()
  return {
   reset(){for(let o of lib)o.count=0},
+  // Each pose has its own vertex buffers. Touch all of them under the
+  // title scissor so a new stride cannot trigger its first upload at speed.
+  prepare(){
+   dummy.matrix.makeTranslation(0,0,-1)
+   for(const o of lib){o.visible=true;o.count=1;o.setMatrixAt(0,dummy.matrix);activeRange(o.instanceMatrix,1)}
+  },
   use(a,displayPhase=a.phase){
    const type=a.weapon==='spear'?(a.peasant?2:1):0
    const ready=a.charge>.3&&!(a.advance>.08)
@@ -302,7 +308,7 @@ export function theater(canvas,imgs){
    const impact=r.shake||0
    if(impact&&!gentle){cam.position.y+=.051*sin(t*74)*impact;cam.rotation.z+=.014*sin(t*59)*impact}
   }
-  land.scroll(d,lo);scenery(d);flock(r,start)
+  land.scroll(d,lo);scenery(d,r.course);flock(r,start)
   pads.count=0;plume.count=0
   hero.visible=true;hero.position.set(x,y,-d);hero.rotation.y=-q;if(!start){
    const c=cos(q),s=sin(q)
@@ -355,18 +361,6 @@ export function theater(canvas,imgs){
   }else pad(x,d,1.05,.86)
   if(!death&&lo&&r.a!==0&&r.a!==1)pad(x+.49,d-.31,1.6,.79)
   if(hero.visible&&(!start||time>6.58))soles(hero)
-  for(let item of land.flags){item.group.visible=item.d>d-6&&item.d-d<(lo?27:48)
-   if(item.d<33&&start){
-    const u=clamp((time-charge-keyed(item.d)*.18)/3.54),f=u*u*(3-2*u)
-    const D=mix(item.d<13?-.89:27.3,item.d,f)
-    item.group.position.set(item.x,earth(item.x,D),-D)
-   }else item.group.position.set(item.x,item.y,-item.d)
-   if(item.group.visible&&abs(item.d-d)<23){
-    const wind=start?time-openingLength:t
-    const interval=lo&&abs(item.d-d)>10?1/18:1/49
-    if(item.wind===undefined||abs(wind-item.wind)>=interval){item.fn(wind);item.wind=wind}
-   }}
-
   for(let pool of fighters.values())for(let a of pool)a.visible=false
   crowd.reset()
   rearSword.visible=crossSword.visible=crossLance.visible=sword.visible=lance.visible=false
@@ -382,6 +376,19 @@ export function theater(canvas,imgs){
    const side=m[0]*X-m[8]*D+m[4]+m[12],depth=-m[2]*X+m[10]*D-m[6]-m[14]
    return depth>-radius&&abs(side)<fovX*Math.max(0,depth)+radius*(1+fovX)
   }
+  for(let item of land.flags){item.group.visible=item.d>d-6&&item.d-d<(lo?27:48)&&
+    (start||!lo||inView(item.x,item.d,3.6))
+   if(item.d<33&&start){
+    const u=clamp((time-charge-keyed(item.d)*.18)/3.54),f=u*u*(3-2*u)
+    const D=mix(item.d<13?-.89:27.3,item.d,f)
+    item.group.position.set(item.x,earth(item.x,D),-D)
+   }else item.group.position.set(item.x,item.y,-item.d)
+   if(item.group.visible&&abs(item.d-d)<23){
+    const wind=start?time-openingLength:t
+    const interval=lo&&abs(item.d-d)>10?1/18:1/49
+    if(item.wind===undefined||abs(wind-item.wind)>=interval){item.fn(wind);item.wind=wind}
+   }}
+
   // A mounted captain waits with the near line and accelerates onto its left wing.
   const gallop=Math.max(0,(start?time:openingLength+t)-charge),travel=7.1*(gallop-.33*(1-Math.exp(-gallop/.33)))
   const turn=Math.min(1.18,.207+.075*travel)
@@ -473,7 +480,7 @@ export function theater(canvas,imgs){
    for(let j=0;j<7;j++)dust(h.x-j*.19*Math.sign(h.yaw),.12+mount.position.y+keyed(j)*.09,-h.d+.1*sin(j),.08+.025*j)
   }
   blast.visible=false
-  rain(r,dust,start)
+  rain(r,dust,start,lo?inView:null)
   for(let e of r.shots)if(e.arrows&&e.age<e.flight+1.17){
    for(let j=0;j<(volley(e.k)?6:3);j++){
     const a=e.arrows[Math.floor((j+.5)*e.arrows.length/(volley(e.k)?6:3))]
@@ -568,6 +575,7 @@ export function theater(canvas,imgs){
    })
   }
   for(const child of front.children)if(child.visible)child.updateMatrixWorld()
+  crowd.prepare()
   gpu.setScissor(0,0,1,1)
   gpu.setScissorTest(true)
   try{gpu.render(front,camera)}finally{

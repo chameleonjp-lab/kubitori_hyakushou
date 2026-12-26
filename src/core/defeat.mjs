@@ -1,6 +1,6 @@
 // A defeat is a presentation of an already decided hit. Never step the
 // course, rescore a hazard, or edit a checkpoint while playing this shot.
-import {body,clamp,earth,mix,motion,edgeContact,followWeapon} from './sim.mjs?v=strike1'
+import {body,clamp,earth,mix,motion,edgeContact,followWeapon} from './sim.mjs?v=sortie1'
 import {obstacle,horseSlope} from './front.mjs'
 const {abs,atan2,sin,cos,hypot,sign,max,min}=Math
 const ease=x=>clamp(x)**2*(3-2*clamp(x))
