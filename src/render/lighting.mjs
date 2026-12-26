@@ -9,6 +9,10 @@ export function lacquer(metal=false,facing=T.FrontSide){
   vertexColors:true,side:facing,
   defines:{POLISHED:metal?1:0},
   vertexShader:`
+  #ifdef JOINT_COUNT
+   attribute float joint;
+   uniform mat4 joints[JOINT_COUNT];
+  #endif
   varying vec3 paint;
   #ifdef RIBBON
    uniform vec3 baseTint;
@@ -53,7 +57,11 @@ export function lacquer(metal=false,facing=T.FrontSide){
     return mix(sqrt(max(c,vec3(0.))),vec3(.879,.717,.54),fog);
   }
   void main(){
-    mat4 transform=modelMatrix;
+    #ifdef JOINT_COUNT
+     mat4 transform=joints[int(joint)];
+    #else
+     mat4 transform=modelMatrix;
+    #endif
     #ifdef USE_INSTANCING
      transform=transform*instanceMatrix;
     #endif
@@ -119,6 +127,7 @@ export function lacquer(metal=false,facing=T.FrontSide){
    #endif
   }
   `})
+ m.userData.jointPalette=true
  swatches.set(id,m)
  return m
 }

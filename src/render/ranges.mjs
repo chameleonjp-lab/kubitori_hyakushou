@@ -3,7 +3,7 @@ import {activeRange} from './upload.mjs'
 // Only the footprint of the current threat is retained, including on retries.
 import * as T from '../../vendor/three/three.mjs'
 import {controlColors,blastRadius,horseSlope,horseHalfWidth,horseHalfLength,lowHeight,highHeight,attackHeight,barrierDepth,obstacle,volley,timber as profileSpec} from '../core/front.mjs'
-import {earth,dangerRange,paired,sweepAt,arrowPose,mix,clamp} from '../core/sim.mjs?v=field2'
+import {earth,dangerRange,paired,sweepAt,arrowPose,mix,clamp} from '../core/sim.mjs?v=field3'
 const {sin,cos,PI,abs,hypot}=Math,tau=2*PI
 const floor=(x,d,h=.066)=>[x,earth(x,d)+h,d]
 const lerp=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)]

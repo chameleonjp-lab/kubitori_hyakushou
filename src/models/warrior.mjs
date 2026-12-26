@@ -98,7 +98,8 @@ function suit(parts){
  const key=parts[0].geometry
  if(suits.has(key))return suits.get(key)
  const geo=new T.BufferGeometry(),indices=[],joint=[]
- const data={position:[],normal:[],color:[],polish:[]}
+ const data={position:[],normal:[],color:[]}
+ if(key.attributes.polish)data.polish=[]
  for(const [i,{geometry:g}] of parts.entries()){
   const base=joint.length
   for(const index of g.index.array)indices.push(base+index)
@@ -107,7 +108,7 @@ function suit(parts){
  }
  geo.setIndex(indices)
  for(const name of ['position','normal','color'])geo.setAttribute(name,new T.Float32BufferAttribute(data[name],3))
- geo.setAttribute('polish',new T.Uint8BufferAttribute(data.polish,1,true))
+ if(data.polish)geo.setAttribute('polish',new T.Uint8BufferAttribute(data.polish,1,true))
  geo.setAttribute('joint',new T.Uint8BufferAttribute(joint,1))
  suits.set(key,geo)
  return geo
@@ -118,11 +119,15 @@ export function batchBody(actor,frustum){
   if(['katana','spear','bow'].includes(child.name))continue
   child.traverse(o=>{if(o.isMesh)parts.push(o)})
  }
- if(!parts.length||parts.length>25||parts.some(m=>m.material!==harness))return
+ // The plainer articulated archers share the vertex-lit field shader.
+ // Only combine meshes using the exact same shader and rigid local frame.
+ const source=parts[0]?.material
+ if(!source||parts.length>25||parts.some(m=>m.material!==source))return
+ if(source!==harness&&!source.userData.jointPalette)return
  const material=new T.ShaderMaterial({
-  defines:{JOINT_COUNT:parts.length},vertexColors:true,side:harness.side,
-  vertexShader:harness.vertexShader,fragmentShader:harness.fragmentShader,
-  uniforms:{wear:harness.uniforms.wear,joints:{value:parts.map(o=>o.parent.matrixWorld)}}
+  defines:{...source.defines,JOINT_COUNT:parts.length},vertexColors:true,side:source.side,
+  vertexShader:source.vertexShader,fragmentShader:source.fragmentShader,
+  uniforms:{...source.uniforms,joints:{value:parts.map(o=>o.parent.matrixWorld)}}
  })
  const body=new T.Mesh(suit(parts),material)
  // Geometry is in joint space. Use the actor selection in paint.mjs,
@@ -140,7 +145,13 @@ export function batchBody(actor,frustum){
  // Use the same conservative spheres as the separate meshes. Near the
  // screen edge let Three skip joints outside the frustum, including those
  // of a passing soldier between the camera and the farmer.
- if(frustum)actor.selectBody=(prime=false)=>{
+ if(frustum)actor.selectBody=(prime=false,enabled=true)=>{
+  // High quality uses individual meshes, including their shadow passes.
+  if(!enabled){
+   body.visible=false
+   for(const mesh of parts)mesh.visible=true
+   return
+  }
   let count=0
   if(!prime)for(const mesh of parts)if(visible(mesh))count++
   // Prepare both paths before the chase. When even one joint is

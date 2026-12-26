@@ -1,9 +1,9 @@
 import {activeRange} from './upload.mjs'
-import {fieldCulling} from './culling.mjs?v=field2'
+import {fieldCulling} from './culling.mjs?v=field3'
 import {plan,obstacle,laneAt,lowHeight,timber} from '../core/front.mjs'
-import {haze} from './lighting.mjs?v=field2'
+import {haze} from './lighting.mjs?v=field3'
 import * as T from '../../vendor/three/three.mjs'
-import {earth,keyed as rand,clamp,edge} from '../core/sim.mjs?v=field2'
+import {earth,keyed as rand,clamp,edge} from '../core/sim.mjs?v=field3'
 const {sin,cos,PI}=Math
 export const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const wood=new T.MeshLambertMaterial({color:0x71432a})
@@ -97,6 +97,9 @@ export function camp(g){
   banner(g,i*2.85,0,-2.6,2,-.31*i)
  }
 }
+// Wheels of a given type have identical geometry, including the UV seam.
+const cartWheel=new T.TorusGeometry(.61,.087,6,18)
+const gunWheel=new T.TorusGeometry(.44,.062,6,18)
 function barrier(parent,e){
  const g=new T.Group();parent.add(g)
  const pt=(x,h,z=0)=>V(x,earth(x,e.d)+h,z)
@@ -112,7 +115,7 @@ function barrier(parent,e){
   }
   if(stump&&Math.abs(x)>2)line(g,pt(x,.16),pt(x+.38,lowHeight-.04,.19),.086)
   if(axle&&Math.abs(x)===timber.hub){
-   let wheel=mesh(g,new T.TorusGeometry(.61,.087,6,18),wood,x,earth(x,e.d)+h,0);wheel.rotation.y=PI*.5
+   let wheel=mesh(g,cartWheel,wood,x,earth(x,e.d)+h,0);wheel.rotation.y=PI*.5
    for(let k=0;k<5;k++)line(g,pt(x,h+.586*cos(k*PI/5),.586*sin(k*PI/5)),pt(x,h-.586*cos(k*PI/5),-.586*sin(k*PI/5)),.042)
   }
  }
@@ -123,7 +126,7 @@ export function gun(g,x,d){
  line(o,V(0,.46,-.69),V(0,.89,.82),.19,bm)
  for(let t of [.23,.42,.93])line(o,V(0,.46+.43*t,-.69+t*1.51),V(0,.47+.43*t,-.64+t*1.51),.207,bronze)
  for(let i of [-1,1]){
-  let wheel=mesh(o,new T.TorusGeometry(.44,.062,6,18),wood,i*.37,.48,0);wheel.rotation.y=PI/2
+  let wheel=mesh(o,gunWheel,wood,i*.37,.48,0);wheel.rotation.y=PI/2
   for(let j=0;j<5;j++){
    let a=j*PI/5
    line(o,V(i*.37,.48+sin(a)*.42,cos(a)*.42),V(i*.37,.48-sin(a)*.42,-cos(a)*.42),.024)
@@ -375,7 +378,7 @@ export function ground(scene,tex,duel=false){
  // Keep the same three tiles through a retreat. Rebuilding the first
  // tile at 9 m, then undoing and repeating that work cost three uploads.
  let first=null
- function scroll(d,low){
+ function assign(d,low){
   if(first===null||d<first*50+6||d>=(first+1)*50+12){
    first=Math.floor((d-9)/50)
    for(let id=first;id<first+3;id++){
@@ -387,6 +390,25 @@ export function ground(scene,tex,duel=false){
     tile.job=rebuild(tile,id,low)
    }
   }
+ }
+ // Reuse the same slots after a long jump. The caller can yield between
+ // slices while the old menu is still visible and the run has no clock.
+ function relocate(d,low){
+  assign(d,low)
+  if(!tiles.some(tile=>tile.job))return
+  return (async()=>{
+   let begin=performance.now()
+   for(const tile of tiles)while(tile.job){
+    if(tile.job.next().done)tile.job=null
+    if(performance.now()-begin>=4){
+     await new Promise(resolve=>requestAnimationFrame(resolve))
+     begin=performance.now()
+    }
+   }
+  })()
+ }
+ function scroll(d,low){
+  assign(d,low)
   for(const tile of tiles){
    const dz=tile.id*50-d
    tile.chunk.visible=dz<70&&dz> -62
@@ -435,7 +457,7 @@ export function ground(scene,tex,duel=false){
    if(grass.visible)selection.clip(grass.geometry,low)
   }
  }
- return {flags,scroll,clip}
+ return {flags,scroll,clip,relocate}
 }
 // The headquarters is rigid. Bake transforms in its local frame before
 // placing it at the finish. Keep separate materials and the same shadows.
@@ -495,6 +517,7 @@ export function landmarks(scene){
   for(const {obj,d:z} of props)obj.visible=z-d> -4.7&&z-d<64
  }
  show.hq=hq
+ show.groups=props.map(item=>item.obj)
  return show
 }
 

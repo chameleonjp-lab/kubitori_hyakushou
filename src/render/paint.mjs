@@ -1,17 +1,17 @@
 import {activeRange} from './upload.mjs'
-import {attackRanges} from './ranges.mjs?v=field2'
-import {barrage} from './barrage.mjs?v=field2'
+import {attackRanges} from './ranges.mjs?v=field3'
+import {barrage} from './barrage.mjs?v=field3'
 import {volley,laneAt} from '../core/front.mjs'
-import {fieldMaterials,lacquer} from './lighting.mjs?v=field2'
-import {mobilize,openingLength,charge} from './opening.mjs?v=field2'
+import {fieldMaterials,lacquer} from './lighting.mjs?v=field3'
+import {mobilize,openingLength,charge} from './opening.mjs?v=field3'
 import * as T from '../../vendor/three/three.mjs'
 import {farmer} from '../models/farmer.mjs'
-import {warrior,batchBody} from '../models/warrior.mjs?v=muster1'
+import {warrior,batchBody} from '../models/warrior.mjs?v=field3'
 import {horse} from '../models/horse.mjs'
 import {katana} from '../models/hands.mjs'
 import {sockets,fieldBlade} from '../models/sword.mjs'
-import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=field2'
-import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=field2'
+import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=field3'
+import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=field3'
 
 const {PI,sin,cos,abs,hypot}=Math
 const vector=([x,y,d])=>V(x,y,-d)
@@ -233,7 +233,7 @@ export function theater(canvas,imgs){
   return {actor,side,x,d}
  })
  const fighters=new Map(),viewVolume=new T.Frustum(),projection=new T.Matrix4()
- let batch=economy
+ let batch=false
  function next(team,peasant,detail){
   let key=team+':'+!!peasant+':'+detail
   if(!fighters.has(key))fighters.set(key,[])
@@ -241,13 +241,13 @@ export function theater(canvas,imgs){
   if(!o){
    o=warrior({team,peasant,detail})
    pool.push(o);front.add(o)
-   if(detail){
-    // No new programs or combined geometry during a runtime downshift.
-    // Only batch on the low-cost path selected before warm-up.
-    if(batch)batchBody(o,viewVolume)
-   }else{
-    const q=fieldMaterials(o);quality.push(q);q(lo)
+   const q=detail?null:fieldMaterials(o)
+   if(q)quality.push(q)
+   if(batch){
+    q?.(true)
+    batchBody(o,viewVolume)
    }
+   q?.(lo)
   }
   o.visible=true;return o
  }
@@ -262,6 +262,16 @@ export function theater(canvas,imgs){
  crossLance.children[1].material=silver.clone()
  const rearSword=katana(economy);rearSword.name='追手の刀';front.add(rearSword)
  front.add(crossSword,crossLance)
+ // The low-poly sword uses the same grip, reach and glint. Share its
+ // immutable buffers for both attackers and the pursuer.
+ const fullBlade=sword.children.map(o=>o.geometry)
+ const smallBlade=economy?fullBlade:katana(true).children.map(o=>o.geometry)
+ function bladeQuality(small){
+  const geometry=small?smallBlade:fullBlade
+  for(const weapon of [sword,crossSword,rearSword]){
+   for(let i=0;i<geometry.length;i++)weapon.children[i].geometry=geometry[i]
+  }
+ }
  const range=attackRanges(front)
  const blast=mesh(front,new T.SphereGeometry(.206,14,9),new T.MeshStandardMaterial({color:0x302e30}))
 
@@ -285,13 +295,15 @@ export function theater(canvas,imgs){
   dmy.position.set(x,y,z);dmy.scale.set(s,s*.7,s*.9);dmy.updateMatrix();plume.setMatrixAt(plume.count++,dmy.matrix)
  }
  const gentle=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
- let W=0,H=0,lo=false
- function resize(w,h,low=false){
-  W=w;H=h;lo=low
+ let W=0,H=0,lo=false,limited=false
+ function resize(w,h,low=false,tight=false){
+  W=w;H=h;lo=low;limited=lo&&tight
+  bladeQuality(limited)
   // Some WebKit builds mask the adapter. The measured low setting
   // must select the same pixel and rig budget as a known slow adapter.
-  const scale=Math.min(low?1:1.56,Math.max(1,devicePixelRatio),(low?584:1380)/Math.max(w,h))
-  gpu.setSize(Math.round(w*scale),Math.round(h*scale),false)
+  const scale=Math.min(low?1:1.56,Math.max(1,devicePixelRatio),(limited?480:low?584:1380)/Math.max(w,h))
+  const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale))
+  if(canvas.width!==width||canvas.height!==height)gpu.setSize(width,height,false)
   cam.aspect=w/h;cam.fov=w<h?67:53;cam.updateProjectionMatrix()
   gpu.shadowMap.enabled=!low;for(let q of quality)q(low);for(let m of earthMeshes)m.material=low?m.userData.fast:m.userData.lit
  }
@@ -443,7 +455,10 @@ export function theater(canvas,imgs){
    pad(X,D,1.39+sin(turn),2.18-.85*sin(turn));soles(captain,.43,.54)
   }
   sorted.length=0
-  const reach=start?39:lo?25:43
+  // Only shorten the distant background under sustained load. All live
+  // attacks (including the second blade) are inside 15m. Keep their rigs
+  // independent of the background budget.
+  const reach=start?39:limited?17:lo?25:43
   for(const a of start?sceneUnits:r.units){
    const dx=a.x-x,dz=a.d-d
    if(dz<=-6||dz>reach||abs(dx)>=14+Math.max(0,dz)*.78)continue
@@ -474,9 +489,9 @@ export function theater(canvas,imgs){
     const cameraRange=hypot(a.x-cam.position.x,cam.position.y-1,a.d+cam.position.z)
     if(cameraRange>8.2){crowd.use(a,a.phase,crowdView);continue}
    }
-   if(a.archer&&dis>(lo?5.2:7.4)){crowd.use(a,a.phase,crowdView);continue}
-   if(!a.finisher&&!a.archer&&(dis>15||!a.edge&&(dis>(lo?6:10.3)||n>=(lo?3:10)))){crowd.use(a,walkingPhase(a,r,remainder),crowdView);continue}
-   const swordAttack=a.finisher||a.edge&&dis<(lo?3.8:5.7)
+   if(a.archer&&dis>(limited?4:lo?5.2:7.4)){crowd.use(a,a.phase,crowdView);continue}
+   if(!a.finisher&&!a.archer&&(dis>15||!a.edge&&(dis>(limited?4.5:lo?6:10.3)||n>=(limited?2:lo?3:10)))){crowd.use(a,walkingPhase(a,r,remainder),crowdView);continue}
+   const swordAttack=a.finisher||a.edge&&dis<(limited?2.8:lo?3.8:5.7)
    let o=next(a.team,a.peasant,swordAttack?2:!a.archer&&dis<(lo?5.15:7.8)?1:0);n++
    o.position.set(a.x,earth(a.x,a.d),-a.d);o.rotation.y=a.yaw
    if(a.edge){
@@ -521,7 +536,7 @@ export function theater(canvas,imgs){
    for(let j=0;j<7;j++)dust(h.x-j*.19*Math.sign(h.yaw),.12+mount.position.y+keyed(j)*.09,-h.d+.1*sin(j),.08+.025*j)
   }
   blast.visible=false
-  rain(r,dust,start,lo?inView:null)
+  rain(r,dust,start,lo?inView:null,crowdView)
   for(let e of r.shots)if(e.arrows&&e.age<e.flight+1.17){
    for(let j=0;j<(volley(e.k)?6:3);j++){
     const a=e.arrows[Math.floor((j+.5)*e.arrows.length/(volley(e.k)?6:3))]
@@ -583,18 +598,18 @@ export function theater(canvas,imgs){
   activeRange(plume.instanceMatrix,plume.count)
   for(const child of scene.children)if(child.visible){
    child.updateMatrixWorld()
-   child.selectBody?.()
+   child.selectBody?.(false,lo)
   }
   // Riders belong to the horse, so their joint matrices become current
   // only after the parent has moved and posed.
-  if(mount.visible)sam.selectBody?.()
-  if(captain.visible)outrider.selectBody?.()
+  if(mount.visible)sam.selectBody?.(false,lo)
+  if(captain.visible)outrider.selectBody?.(false,lo)
   gpu.render(scene,camera)
  }
  // Upload common rig/weapon families once on the final quality setting.
  // Share the actual pool, never attach these soldiers to the simulation.
  function prepareRigs(line){
-  // A masked adapter may have switched to the low setting in prime().
+  // The low-cost pass is also prepared on fast devices before input.
   if(lo&&!batch){
    batch=true
    for(const pool of fighters.values())for(const actor of pool)batchBody(actor,viewVolume)
@@ -625,7 +640,9 @@ export function theater(canvas,imgs){
   }
   // The two sides have independent blade materials. Submit both under
   // the title, including the second attacker's first metal highlight.
-  mount.visible=sword.visible=crossSword.visible=lance.visible=crossLance.visible=true
+  mount.visible=sword.visible=crossSword.visible=rearSword.visible=lance.visible=crossLance.visible=true
+  blast.visible=true
+  blast.position.set(0,.3,-1)
   mount.position.set(0,0,-2)
   mount.pose(0,0,0,0,earth)
   // Each streaming tile has its own cloth geometry. Upload it with the
@@ -634,7 +651,7 @@ export function theater(canvas,imgs){
   // Include the instanced curtains and supports so the approach to the
   // headquarters doesn't need a new textured shader or instance buffers.
   for(const {actor,side} of retinue)actor.pose({time:0,step:0,weapon:side?'spear':'none'})
-  for(const group of [scenery.hq,captain,...retinue.map(o=>o.actor),...land.flags.map(item=>item.group)]){
+  for(const group of [...scenery.groups,captain,...retinue.map(o=>o.actor),...land.flags.map(item=>item.group)]){
    const previous=group.visible
    group.visible=true
    restore.push(()=>{group.visible=previous})
@@ -646,15 +663,23 @@ export function theater(canvas,imgs){
   }
   for(const child of front.children)if(child.visible){
    child.updateMatrixWorld()
-   child.selectBody?.(true)
+   child.selectBody?.(true,lo)
   }
-  sam.selectBody?.(true)
-  outrider.selectBody?.(true)
+  sam.selectBody?.(true,lo)
+  outrider.selectBody?.(true,lo)
   rain.prepare()
   crowd.prepare()
   gpu.setScissor(0,0,1,1)
   gpu.setScissorTest(true)
-  try{gpu.render(front,camera)}finally{
+  try{
+   gpu.render(front,camera)
+   if(lo&&smallBlade!==fullBlade){
+    // Upload both copies under the menu. No compilation on a downshift.
+    bladeQuality(!limited)
+    gpu.render(front,camera)
+   }
+  }finally{
+   bladeQuality(limited)
    gpu.setScissorTest(false)
    for(const undo of restore)undo()
   }
@@ -666,13 +691,14 @@ export function theater(canvas,imgs){
   gl.flush()
   try{
    // Poll without blocking the UI thread or the browser compositor.
-   let state=gl.TIMEOUT_EXPIRED
-   while(state===gl.TIMEOUT_EXPIRED&&!gl.isContextLost()){
+   let state=gl.TIMEOUT_EXPIRED,frames=0
+   while(state===gl.TIMEOUT_EXPIRED){
     await tick()
+    if(gl.isContextLost()||++frames>300)throw Error('Graphics preparation interrupted')
     state=gl.clientWaitSync(sync,0,0)
     if(state===gl.WAIT_FAILED)throw Error('Graphics preparation failed')
    }
   }finally{gl.deleteSync(sync)}
  }
- return {resize,draw,gpu,economy,prepared,prepareRigs}
+ return {resize,draw,gpu,economy,prepared,prepareRigs,relocate:d=>land.relocate(d,lo)}
 }

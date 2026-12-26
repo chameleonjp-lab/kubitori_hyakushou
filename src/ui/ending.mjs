@@ -1,6 +1,6 @@
 // 絵巻　The gate freezes the run. This clock is only for the two leaves
 // of the chronicle and the change of music on opening the record.
-import {entryTime} from '../core/entry.mjs?v=field2'
+import {entryTime} from '../core/entry.mjs?v=field3'
 import {lang,japanese,rank,count} from '../i18n/index.mjs'
 
 export const secondLeaf=12, celebration=24
