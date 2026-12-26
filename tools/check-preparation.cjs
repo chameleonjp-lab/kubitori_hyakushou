@@ -19,6 +19,7 @@ async function check(browser){
    const samples=document.querySelector('.prepareLabels')
    if(samples?.inert&&samples.getAttribute('aria-hidden')==='true'
     &&samples.querySelector('#status')&&samples.querySelector('#passage strong')
+    &&samples.querySelectorAll('#controls button[data-key]').length===3
     &&document.querySelector('#hud')?.hidden&&document.querySelector('#start')?.disabled){
     window.labelsPrepared=true
    }

@@ -151,10 +151,11 @@ function dialog(era,title,desc,options){
 const milestone=$('#milestone'),passage=$('#passage')
 // Paint the first counters and sector banner while the opening is being
 // uploaded. A font load alone does not warm up their first WebKit layout.
-// The HUD and controls stay hidden. Return the real nodes before play.
+// Include the SVG controls so the first combat frame isn't also their
+// first paint. The sample is inert and never accepts input.
 async function withLabels(prime){
  const sample=document.createElement('div'),status=$('#status')
- const targets=[status,passage]
+ const targets=[status,passage,$('#controls')]
  const slots=targets.map(el=>[el,el.nextSibling])
  sample.setAttribute('aria-hidden','true')
  sample.inert=true
@@ -400,7 +401,12 @@ function finishFall(){
 function update(present){
  if(mode==='opening'){
   t+=dt
-  if(t>=openingLength-1e-7){t=0;mode='run'}
+  if(t>=openingLength-1e-7){
+   // Present the interactive start at 0 m before arming its clock,
+   // exactly like a restart from camp. No physics tick from the intro
+   // and no time spent painting the first controls can consume a cue.
+   t=0;mode='run';acc=0;last=0
+  }
   return
  }
  if(mode==='run'){
@@ -647,6 +653,7 @@ try{
  await tick()
  const viewport=[w,h]
  async function prime(){
+  stage.draw(0,line,null)
   stage.draw(volley.time,volley,null)
   // Both the moving ranks and the stationary bowmen have distinct passes.
   stage.draw(6.23,line,null,'play',true)
