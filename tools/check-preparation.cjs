@@ -40,6 +40,7 @@ async function check(browser){
   await page.waitForSelector('#start:enabled',{timeout:60000})
   assert(await page.isHidden('#preparation'))
   assert(await page.locator('#continue').isEnabled())
+  assert(await page.locator('#random').isEnabled())
   assert.equal(await page.evaluate(key=>localStorage.getItem(key),camp),'10444')
  }
  const models=hold('horse.mjs')

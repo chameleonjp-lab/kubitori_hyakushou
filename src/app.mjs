@@ -1,5 +1,5 @@
 import {newSeed} from './core/sortie.mjs'
-import {sortieText} from './i18n/sortie.mjs'
+import {sortieText} from './i18n/sortie.mjs?v=muster1'
 import {checkpoint,checkpointKey,randomKey,halfway} from './core/checkpoint.mjs?v=sortie1'
 import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
@@ -30,25 +30,18 @@ const clearKey='sekigahara/cleared-1000-v1',nextKey='sekigahara/preview',guideKe
 const words=()=>sortieText(lang.locale)
 function load(key){try{return localStorage.getItem(key)}catch{return null}}
 function save(key,value){try{localStorage.setItem(key,value)}catch{}}
-let learned=0,cleared=load(clearKey)==='yes'
+let learned=0
 let showNext=load(nextKey)!=='off',normalHints=load(guideKey)!=='off'
-function unlockSortie(){
- cleared=true
- save(clearKey,'yes')
-}
 function recall(){
  try{
   const n=Number(localStorage.getItem(routeKey))
   if(Number.isInteger(n)&&n>learned&&n<=plan.length)learned=n
  }catch{}
 }
-// Older versions saved all 66 dodges and removed the camp on entry.
-if(!cleared&&load(clearKey)===null&&load(routeKey)===String(plan.length)&&!camp.available())unlockSortie()
 function remember(count){
  if(count<=learned)return
  recall()
  if(count<=learned)return
- if(count===plan.length&&!cleared&&load(clearKey)!=='yes')save(clearKey,'pending')
  learned=count
  try{localStorage.setItem(routeKey,String(count))}catch{}
 }
@@ -76,7 +69,7 @@ function toggle(){sound=!sound;try{localStorage.setItem('sekigahara/sound',sound
  unlock(sound);soundLabel()
 }
 function refreshCamp(){
- const normal=camp.available(),random=cleared&&randomCamp.available()
+ const normal=camp.available(),random=randomCamp.available()
  for(const button of document.querySelectorAll('#continue,#options .continue')){
   const homeButton=button.id==='continue'
   const available=homeButton?normal||random:r?.shuffleSeed?random:normal
@@ -92,17 +85,13 @@ function heading(){
  preparation.querySelector('label').textContent=japanese()?'出陣の支度中…':lang.loading+'…'
  $('.sorties').hidden=!ready
  refreshCamp()
- $('#random').hidden=!cleared
- $('.sorties').classList.toggle('unlocked',cleared)
  for(const [id,name] of [['#start',words().normal],['#random',words().random]]){
   const button=$(id)
   button.disabled=!ready
   button.textContent=lang.start
-  if(cleared){
-   const tag=document.createElement('small')
-   tag.textContent=name
-   button.append(tag)
-  }
+  const tag=document.createElement('small')
+  tag.textContent=name
+  button.append(tag)
  }
 }
 function help(){
@@ -217,7 +206,7 @@ function score(){
 function enterCamp(){
  if(!r.entered||r.d<edge||mode!=='run')return
  // Freeze the score at the threshold. Only the presentation clock moves.
- unlockSortie()
+ save(clearKey,'yes')
  activeCamp().clear()
  mode='entry';entry=0;queue=[];held.clear();dismissMark()
  $('#game').classList.add('entering')
@@ -273,7 +262,7 @@ function resumeCamp(slot){
 }
 function continueRun(){
  if(mode!=='home')return resumeCamp(activeCamp())
- if(!cleared||!randomCamp.available())return resumeCamp(camp)
+ if(!randomCamp.available())return resumeCamp(camp)
  if(!camp.available())return resumeCamp(randomCamp)
  dialog(lang.era,campText(lang.locale).resume,'',[
   [words().normal,()=>resumeCamp(camp)],[words().random,()=>resumeCamp(randomCamp)],[lang.back,home]])
@@ -287,7 +276,7 @@ function start(saved=null,random=!!r?.shuffleSeed){
  if(!retry||!recording)recording=openingRecord()
  fall=null;entry=0;quiet(false)
  lastStall=null;runStats=runRecord();playedMoves=0
- r=saved??runner(random&&cleared?{shuffleSeed:newSeed()}:{})
+ r=saved??runner(random?{shuffleSeed:newSeed()}:{})
  hints=r.shuffleSeed?true:normalHints
  t=r.time
  lastMetre=lastCount=lastGauge=-1;previous=-1;preview.hidden=true
@@ -544,11 +533,10 @@ $('#endSound').onclick=()=>{if(mode==='done'){toggle();if(sound)fx('triumph')}}
 $('#continue').onclick=continueRun
 window.addEventListener('pageshow',refreshCamp)
 window.addEventListener('storage',e=>{
- if(e.key===clearKey&&e.newValue==='yes'){cleared=true;heading()}
  if(e.key===checkpointKey||e.key===randomKey||e.key===null)refreshCamp()
 })
 $('#settings').onclick=settings
-$('#random').onclick=()=>{if(cleared)start(null,true)}
+$('#random').onclick=()=>start(null,true)
 $('#start').onclick=()=>start(null,false);$('#pause').onclick=pause
 $('.sound').onclick=toggle;setupLanguage(translate)
 $('#how').onclick=help
@@ -624,7 +612,7 @@ try{
   await stage.prepared()
   // A saved start skips the opening. Prime its terrain, material uploads
   // and actors without stepping the saved game, playing sound or scoring.
-  const saved=camp.resume()??(cleared&&randomCamp.resume())
+  const saved=camp.resume()??randomCamp.resume()
   if(saved){
    stage.draw(saved.time,saved,null)
    await stage.prepared()

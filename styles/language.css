@@ -111,7 +111,7 @@ nav #continue{color:#ffe3a2;max-width:390px}
 
 /* Keep the two campaign choices together, above the utility row. */
 .sorties{display:flex;justify-content:center;gap:2%}
-#menu .sorties.unlocked .brush{
+#menu .sorties .brush{
  width:46%;min-width:0;flex-direction:column;gap:2px;
  padding:10px 4px;line-height:1.1;font-size:clamp(20px,min(6vw,3.7dvh),34px)
 }
@@ -126,9 +126,9 @@ nav #continue{color:#ffe3a2;max-width:390px}
 #home[inert] #locale{z-index:0}
 #options button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 html:not(:lang(ja)) #menu nav :is(#how,#settings) svg{display:none}
-html:not(:lang(ja)) #menu .sorties.unlocked .brush{font-size:clamp(15px,min(4.8vw,3.4dvh),30px);white-space:normal;overflow-wrap:anywhere}
+html:not(:lang(ja)) #menu .sorties .brush{font-size:clamp(15px,min(4.8vw,3.4dvh),30px);white-space:normal;overflow-wrap:anywhere}
 @media(orientation:landscape) and (max-height:540px){
- #menu .sorties.unlocked .brush{min-height:46px;padding:6px 2px;gap:0;font-size:18px}
+ #menu .sorties .brush{min-height:46px;padding:6px 2px;gap:0;font-size:18px}
  #menu .sorties small{font-size:11px}
  #menu nav #continue{min-height:35px;font-size:13px}
  #menu nav #more{min-height:32px}
