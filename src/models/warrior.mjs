@@ -140,12 +140,13 @@ export function batchBody(actor,frustum){
  // Use the same conservative spheres as the separate meshes. Near the
  // screen edge let Three skip joints outside the frustum, including those
  // of a passing soldier between the camera and the farmer.
- if(frustum)actor.selectBody=()=>{
+ if(frustum)actor.selectBody=(prime=false)=>{
   let count=0
-  for(const mesh of parts)if(visible(mesh))count++
-  const separate=count>0&&count<parts.length*.75
-  body.visible=count>0&&!separate
-  for(const mesh of parts)mesh.visible=separate
+  if(!prime)for(const mesh of parts)if(visible(mesh))count++
+  // Prepare both paths before the chase. When even one joint is
+  // outside the view, the individual meshes get their normal culling.
+  body.visible=prime||count===parts.length
+  for(const mesh of parts)mesh.visible=prime||count>0&&!body.visible
  }
  actor.add(body)
  return body

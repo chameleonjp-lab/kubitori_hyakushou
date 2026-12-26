@@ -67,3 +67,18 @@ for(const d of [0,140,290,448,626,500,449,290,912,909,1000,0]){
  const fresh=field()
  for(const low of [false,true,false,true])assert.deepEqual(live(d,low),fresh(d,low),String(d))
 }
+
+// A single joint crossing a screen edge must restore the original limb
+// meshes. Test re-entry and an entirely offscreen soldier, too.
+const actor=warrior({detail:2}),uniform=batchBody(actor,new T.Frustum().setFromProjectionMatrix(
+ new T.Matrix4().makeOrthographic(-1,1,3,-1,.1,50)
+))
+const head=actor.getObjectByName('head').children[0]
+for(const [x,combined,individual] of [[0,true,false],[1,false,true],[12,false,false],[0,true,false]]){
+ actor.position.set(x,0,-5)
+ actor.updateMatrixWorld()
+ actor.selectBody()
+ assert.equal(uniform.visible,combined)
+ assert.equal(head.visible,individual)
+ assert(actor.getObjectByName('katana').visible)
+}

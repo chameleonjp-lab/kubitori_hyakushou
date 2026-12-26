@@ -168,3 +168,4 @@ html:not(:lang(ja)) #menu .sorties.unlocked .brush{font-size:clamp(15px,min(4.8v
 @media(orientation:landscape) and (max-height:540px){
  #preparation{min-height:46px;padding:6px 8px 8px;gap:5px;font-size:15px}
 }
+#preparation button{white-space:normal;line-height:1.35;font-size:16px}

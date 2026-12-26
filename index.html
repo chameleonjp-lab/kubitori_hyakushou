@@ -106,5 +106,15 @@
  <form method="dialog"><button id="closeShare"></button></form>
 </dialog>
 </main>
-<script type="module" src="./src/app.mjs?v=muster1"></script>
+<script type="module">
+// The app cannot handle a missing dependency before its module graph loads.
+import('./src/app.mjs?v=muster1').catch(error=>{
+ console.error(error)
+ const panel=document.querySelector('#preparation')
+ const retry=document.createElement('button')
+ retry.textContent='読み込みに失敗しました。再読込 / Retry'
+ retry.onclick=()=>location.reload()
+ panel.replaceChildren(retry)
+})
+</script>
 </body></html>

@@ -64,7 +64,7 @@ function previewNext(){
  symbol.setAttribute('href','#'+['roll','jump','back'][action])
  preview.setAttribute('aria-label',lang.next+' '+moves()[action])
 }
-let sound=true,ready=false,slow=0,entry=0
+let sound=true,ready=false,loadFailed=false,slow=0,entry=0
 try{sound=localStorage.getItem('sekigahara/sound')!=='off'}catch{}
 function soundLabel(){
  for(const node of [$('.sound'),$('#endSound')]){
@@ -88,7 +88,7 @@ function refreshCamp(){
 }
 const preparation=$('#preparation'),progress=$('#musterGauge')
 function heading(){
- preparation.hidden=ready
+ preparation.hidden=ready||loadFailed
  preparation.querySelector('label').textContent=japanese()?'出陣の支度中…':lang.loading+'…'
  $('.sorties').hidden=!ready
  refreshCamp()
@@ -208,6 +208,7 @@ function home(){
  dismissEnding()
  recording=null;runStats=null;lastStall=null
  $('#game').classList.remove('opening','cleared','failed','falling','entering');fall=null;entry=0;mode='home';paused=false;reset();r=null;quiet();heading();$('#overlay').hidden=true;$('#home').hidden=false;field.hidden=$('#hud').hidden=true
+ backdropReady=false
  menuSource?.focus({preventScroll:true});menuSource=null
 }
 function score(){
@@ -523,7 +524,7 @@ window.addEventListener('touchend',e=>{
 window.onkeydown=window.onkeyup=e=>{
  if(e.code==='Escape'){
   if(e.type!=='keydown'||e.repeat)return
-  if(mode==='home'&&$('#home').inert&&ready)return home()
+  if(mode==='home'&&$('#home').inert&&!loadFailed)return home()
   return pause()
  }
  if(mode==='entry'&&!paused&&entry>=entryTime&&e.code==='Space'&&e.target?.tagName!=='BUTTON'){
@@ -551,7 +552,17 @@ $('#random').onclick=()=>{if(cleared)start(null,true)}
 $('#start').onclick=()=>start(null,false);$('#pause').onclick=pause
 $('.sound').onclick=toggle;setupLanguage(translate)
 $('#how').onclick=help
-field.addEventListener('webglcontextlost',e=>{e.preventDefault();if(mode==='done'||mode==='entry'&&entry>=entryTime)return;pause();dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])})
+function loadingError(){
+ loadFailed=true;ready=false;heading()
+ dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])
+}
+field.addEventListener('webglcontextlost',e=>{
+ e.preventDefault()
+ if(mode==='done'||mode==='entry'&&entry>=entryTime)return
+ pause()
+ if(mode==='home')loadingError()
+ else dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])
+})
 field.addEventListener('webglcontextrestored',()=>{resize();paint();if(paused)pausePanel()})
 resize();home()
 try{
@@ -611,6 +622,13 @@ try{
  if(stage.prepareRigs){
   stage.prepareRigs(line)
   await stage.prepared()
+  // A saved start skips the opening. Prime its terrain, material uploads
+  // and actors without stepping the saved game, playing sound or scoring.
+  const saved=camp.resume()??(cleared&&randomCamp.resume())
+  if(saved){
+   stage.draw(saved.time,saved,null)
+   await stage.prepared()
+  }
   stage.draw(0,line,null,'play',true)
   await stage.prepared()
  }
@@ -629,8 +647,10 @@ try{
  backdropReady=viewport[0]===w&&viewport[1]===h
  // Never keep a slow or offline connection on the title indefinitely.
  if(audioReady)await Promise.race([Promise.all([audioReady,orderFont]),new Promise(resolve=>setTimeout(resolve,750))])
- if(stage.gpu?.getContext().isContextLost())throw Error('WebGL unavailable')
+ if(loadFailed||stage.gpu?.getContext().isContextLost())throw Error('WebGL unavailable')
  progress.value=progress.max
+ await tick()
+ if(loadFailed)throw Error('Preparation interrupted')
  ready=true;heading()
  requestAnimationFrame(loop)
-}catch(err){console.error(err);dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])}
+}catch(err){console.error(err);loadingError()}

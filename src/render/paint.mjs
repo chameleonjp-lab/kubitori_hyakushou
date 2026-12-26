@@ -220,6 +220,7 @@ export function theater(canvas,imgs){
   return {actor,side,x,d}
  })
  const fighters=new Map(),viewVolume=new T.Frustum(),projection=new T.Matrix4()
+ let batch=economy
  function next(team,peasant,detail){
   let key=team+':'+!!peasant+':'+detail
   if(!fighters.has(key))fighters.set(key,[])
@@ -228,11 +229,9 @@ export function theater(canvas,imgs){
    o=warrior({team,peasant,detail})
    pool.push(o);front.add(o)
    if(detail){
-    // Quality can only step down. Keep ordinary meshes for the shadow
-    // pass until the renderer selects the low-cost path.
-    let batched=false
-    const q=low=>{if(low&&!batched){batchBody(o,viewVolume);batched=true}}
-    quality.push(q);q(lo)
+    // No new programs or combined geometry during a runtime downshift.
+    // Only batch on the low-cost path selected before warm-up.
+    if(batch)batchBody(o,viewVolume)
    }else{
     const q=fieldMaterials(o);quality.push(q);q(lo)
    }
@@ -255,6 +254,19 @@ export function theater(canvas,imgs){
 
  const plume=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),new T.MeshLambertMaterial({color:0xb8946c,transparent:true,opacity:.27,depthWrite:false}),75)
  plume.frustumCulled=false;front.add(plume)
+ const groundBounds=new T.Sphere(V(),Math.SQRT1_2),smokeBounds=new T.Sphere(V(),1)
+ const bounds=new T.Sphere(),transform=new T.Matrix4()
+ function clipInstances(mesh,frustum,local){
+  let n=0
+  const data=mesh.instanceMatrix.array
+  for(let i=0;i<mesh.count;i++){
+   transform.fromArray(data,i*16)
+   if(!frustum.intersectsSphere(bounds.copy(local).applyMatrix4(transform)))continue
+   if(n!==i)data.copyWithin(n*16,i*16,i*16+16)
+   n++
+  }
+  mesh.count=n
+ }
  function dust(x,y,z,s){
   if(plume.count>=75)return
   dmy.position.set(x,y,z);dmy.scale.set(s,s*.7,s*.9);dmy.updateMatrix();plume.setMatrixAt(plume.count++,dmy.matrix)
@@ -526,7 +538,7 @@ export function theater(canvas,imgs){
     dust(X+age*2+.54*sin(z+i),earth(X,z)+age*(2+keyed(z)*3.4),-z+.51*cos(i),.22+.83*age)
    }
   }
-  activeRange(pads.instanceMatrix,pads.count);activeRange(plume.instanceMatrix,plume.count)
+
   return cam
  }
  // The battlefield has an identity root. Only update active subtrees,
@@ -545,7 +557,15 @@ export function theater(canvas,imgs){
   }
   camera.updateMatrixWorld()
   land.clip(camera,lo)
-  if(lo)viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+  if(lo){
+   viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+   // Instance batches bypass Three's normal mesh frustum tests. Reject
+   // only whole footprints and smoke puffs outside all six view planes.
+   clipInstances(pads,viewVolume,groundBounds)
+   clipInstances(plume,viewVolume,smokeBounds)
+  }
+  activeRange(pads.instanceMatrix,pads.count)
+  activeRange(plume.instanceMatrix,plume.count)
   for(const child of scene.children)if(child.visible){
    child.updateMatrixWorld()
    child.selectBody?.()
@@ -555,7 +575,13 @@ export function theater(canvas,imgs){
  // Upload common rig/weapon families once on the final quality setting.
  // Share the actual pool, never attach these soldiers to the simulation.
  function prepareRigs(line){
+  // A masked adapter may have switched to the low setting in prime().
+  if(lo&&!batch){
+   batch=true
+   for(const pool of fighters.values())for(const actor of pool)batchBody(actor,viewVolume)
+  }
   const camera=battle(line,0,false)
+  activeRange(pads.instanceMatrix,pads.count);activeRange(plume.instanceMatrix,plume.count)
   flock({d:130,cp:125,time:0},false)
   for(const pool of fighters.values())for(const actor of pool)actor.visible=false
   for(const peasant of [false,true]){
@@ -594,10 +620,7 @@ export function theater(canvas,imgs){
   }
   for(const child of front.children)if(child.visible){
    child.updateMatrixWorld()
-   if(child.selectBody){
-    // Prime the batch even when this actor left the camera on the last draw.
-    child.children.at(-1).visible=true
-   }
+   child.selectBody?.(true)
   }
   crowd.prepare()
   gpu.setScissor(0,0,1,1)
@@ -610,7 +633,7 @@ export function theater(canvas,imgs){
  async function prepared(){
   const tick=()=>new Promise(resolve=>requestAnimationFrame(resolve))
   const sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)
-  if(!sync){await tick();return}
+  if(!sync)throw Error('Unable to prepare graphics')
   gl.flush()
   try{
    // Poll without blocking the UI thread or the browser compositor.
@@ -618,6 +641,7 @@ export function theater(canvas,imgs){
    while(state===gl.TIMEOUT_EXPIRED&&!gl.isContextLost()){
     await tick()
     state=gl.clientWaitSync(sync,0,0)
+    if(state===gl.WAIT_FAILED)throw Error('Graphics preparation failed')
    }
   }finally{gl.deleteSync(sync)}
  }
