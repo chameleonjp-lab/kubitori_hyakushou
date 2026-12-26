@@ -1,6 +1,6 @@
 import {volley,obstacle} from '../core/front.mjs'
 import {resultTier} from './fanfare.mjs'
-import {celebration} from '../ui/ending.mjs'
+import {celebration} from '../ui/ending.mjs?v=field3'
 import {cues,untrimmed} from './selection.mjs'
 
 const intro=8.8,period=64,voiceLimit=18

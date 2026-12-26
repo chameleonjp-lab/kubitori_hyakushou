@@ -2,7 +2,7 @@ import {campText} from '../i18n/checkpoint.mjs'
 import {lang,rank,count} from '../i18n/index.mjs'
 import {cardKey} from './score-link.mjs'
 import {shareHint} from '../i18n/share.mjs?v=direct1'
-import {formatTime} from './ending.mjs'
+import {formatTime} from './ending.mjs?v=field3'
 
 export const gameURL='https://chameleonjp.com/kubitori_hyakushou/'
 const hashtag='#首獲り百姓'

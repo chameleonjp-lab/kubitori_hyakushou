@@ -4,30 +4,53 @@ import {activeRange} from './upload.mjs'
 // In a narrow viewport most of the field is outside the camera. Group whole
 // triangles once. Keep the original vertices, normals, UVs and draw count.
 // The terrain and grass are authored in world space, on identity roots.
-function sectors(geo){
- const index=geo.index,src=index.array.subarray(0,index.count),p=geo.attributes.position
- const cells=new Map(),v=new Vector3()
- for(let i=0;i<src.length;i+=3){
-  const first=src[i]
-  const id=Math.floor(p.getX(first)/6)*128+Math.floor(p.getZ(first)/6)
+// Each tile owns two fixed-capacity index buffers, not a growing
+// collection of small arrays per visit. Overwrite the old sector map
+// only after land has regenerated the complete, unculled indices.
+function sectors(geo,state){
+ const index=geo.index,src=index.array,p=geo.attributes.position
+ if(!state){
+  state={cells:new Map(),blocks:[],eye:new Vector3(),vertex:new Vector3(),
+   full:new src.constructor(src.length),grouped:new src.constructor(src.length)}
+  index.setUsage(DynamicDrawUsage)
+ }
+ const {cells,blocks,vertex,full,grouped}=state
+ cells.clear()
+ state.count=0
+ // The field is 50m deep. Use tile-local Z keys so distant chunks
+ // cannot alias the neighbouring column at a finer grid spacing.
+ const origin=p.getZ(0)
+ const key=i=>Math.floor(p.getX(i)/2.5)*64+Math.floor((p.getZ(i)-origin)/2.5)
+ for(let i=0;i<index.count;i+=3){
+  const id=key(src[i])
   let block=cells.get(id)
   if(!block){
-   block={box:new Box3(),data:[],show:false}
+   block=blocks[state.count++]??={box:new Box3(),margin:new Box3()}
+   block.box.makeEmpty()
+   block.size=0
    cells.set(id,block)
   }
+  block.size+=3
   for(let j=i;j<i+3;j++){
-   block.data.push(src[j])
-   block.box.expandByPoint(v.fromBufferAttribute(p,src[j]))
+   full[j]=src[j]
+   block.box.expandByPoint(vertex.fromBufferAttribute(p,src[j]))
   }
  }
- const blocks=Array.from(cells.values())
- for(const b of blocks){
-  b.data=new src.constructor(b.data)
-  b.box.expandByScalar(.02)
-  b.margin=b.box.clone().expandByScalar(1.8)
+ let start=0
+ for(let i=0;i<state.count;i++){
+  const block=blocks[i]
+  block.box.expandByScalar(.02)
+  block.margin.copy(block.box).expandByScalar(.64)
+  block.start=block.end=start
+  start+=block.size
  }
- index.setUsage(DynamicDrawUsage)
- return {blocks,full:src.slice(),all:true,eye:new Vector3()}
+ for(let i=0;i<index.count;i+=3){
+  const b=cells.get(key(src[i]))
+  grouped[b.end++]=src[i];grouped[b.end++]=src[i+1];grouped[b.end++]=src[i+2]
+ }
+ state.all=true
+ state.stale=false
+ return state
 }
 
 export function fieldCulling(){
@@ -37,37 +60,49 @@ export function fieldCulling(){
   position.copy(cam.position)
   frustum.setFromProjectionMatrix(matrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
  }
+ function prepare(g){
+  const state=cache.get(g)
+  if(state&&!state.stale)return state
+  const rebuilt=sectors(g,state)
+  cache.set(g,rebuilt)
+  return rebuilt
+ }
  function clip(g,low){
   let state=cache.get(g)
   if(!low){
-   if(state&&!state.all){
-    g.index.array.set(state.full)
-    activeRange(g.index,state.full.length)
-    g.setDrawRange(0,state.full.length)
+   if(state&&!state.stale&&!state.all){
+    g.index.array.set(state.full.subarray(0,g.index.count))
+    activeRange(g.index,g.index.count)
+    g.setDrawRange(0,g.index.count)
     state.all=true
    }
    return
   }
-  if(!state){state=sectors(g);cache.set(g,state)}
+  state=prepare(g)
   // Include a margin on refresh so small changes in the camera can
   // reuse the same index list. Check EVERY omitted box before reuse.
   if(!state.all){
    let refresh=state.eye.distanceToSquared(position)>25
-   for(const cell of state.blocks){
+   for(let i=0;!refresh&&i<state.count;i++){
+    const cell=state.blocks[i]
     if(!cell.show&&frustum.intersectsBox(cell.box)){refresh=true;break}
    }
    if(!refresh)return
   }
   state.eye.copy(position)
-  for(const cell of state.blocks)cell.show=frustum.intersectsBox(cell.margin)
   state.all=false
   let n=0
-  for(const cell of state.blocks)if(cell.show){
-   g.index.array.set(cell.data,n)
-   n+=cell.data.length
+  for(let i=0;i<state.count;i++){
+   const cell=state.blocks[i]
+   cell.show=frustum.intersectsBox(cell.margin)
+   if(!cell.show)continue
+   for(let j=cell.start;j<cell.end;j++)g.index.array[n++]=state.grouped[j]
   }
   g.setDrawRange(0,n)
   activeRange(g.index,n)
  }
- return {begin,clip,intersects:sphere=>frustum.intersectsSphere(sphere),invalidate:g=>cache.delete(g)}
+ return {begin,clip,prepare,intersects:sphere=>frustum.intersectsSphere(sphere),invalidate(g){
+  const state=cache.get(g)
+  if(state)state.stale=true
+ }}
 }

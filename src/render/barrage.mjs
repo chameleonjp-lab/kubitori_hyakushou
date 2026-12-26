@@ -1,9 +1,9 @@
 import {activeRange} from './upload.mjs'
 // Instance every shaft and its fletching, including arrows left in the earth.
 import * as T from '../../vendor/three/three.mjs'
-import {arrows} from './opening.mjs?v=sortie1'
-import {arrowPose,clamp} from '../core/sim.mjs?v=sortie1'
-import {V} from './land.mjs?v=sortie1'
+import {arrows} from './opening.mjs?v=field3'
+import {arrowPose,clamp} from '../core/sim.mjs?v=field3'
+import {V} from './land.mjs?v=field3'
 const up=V(0,1,0)
 const {sin}=Math
 export function barrage(scene){
@@ -16,7 +16,10 @@ export function barrage(scene){
  const trails=new T.LineSegments(lines,new T.LineBasicMaterial({color:0xffedb8,transparent:true,opacity:.46,depthWrite:false}))
  trails.frustumCulled=false;scene.add(trails)
  const obj=new T.Object3D(),v=V(),p=new Float64Array(6)
- return function draw(r,dust,start,inView){
+ // Fire arrows have a second pair of instanced meshes. Prime those
+ // pipelines in the same scissored pass as the ordinary arrow shafts.
+ const envelope=new T.Sphere()
+ function draw(r,dust,start,inView,frustum){
   let streaks=0
   flight.count=sparks.count=glow.count=0
   if(!start)for(const e of r.shots){
@@ -29,6 +32,17 @@ export function barrage(scene){
     if(flight.count>=512||!arrowPose(a,e.age,p))continue
     const dx=p[3]-p[0],dy=p[4]-p[1],dz=p[5]-p[2]
     const air=e.age<a.arrival,age=e.age-a.arrival
+    // Bound the whole arrow from its tip through the end of its trail.
+    // Preserve impact dust independently of the clipped shaft.
+    const tail=air?(a.rain?1.38:1.92):0
+    if(!air&&a.rain&&age<.27&&i%4===0)dust(a.x,a.ground+.06+age*.54,-a.d,.056+age*.48)
+    if(frustum){
+     const along=(1+tail)*.5
+     envelope.center.set(p[0]+along*dx,p[1]+along*dy,-p[2]-along*dz)
+     // 1.04m segment plus the tip, fletching and tallest flame.
+     envelope.radius=1.04*along+.5
+     if(!frustum.intersectsSphere(envelope))continue
+    }
     // Shorten only embedded shafts between the tracking camera and
     // the fallen farmer. Flying arrows still use the original trajectory.
     const clear=r.defeated&&!air&&p[2]<r.d+.38&&Math.abs(p[0]-r.x)<1.78
@@ -38,10 +52,9 @@ export function barrage(scene){
     obj.quaternion.setFromUnitVectors(up,v.set(-dx,-dy,dz).normalize())
     obj.scale.set(1.38,length,1.38);obj.updateMatrix();flight.setMatrixAt(flight.count++,obj.matrix)
     if(air){
-     const tail=a.rain?1.38:1.92
      points.setXYZ(streaks++,p[3],p[4],-p[5])
      points.setXYZ(streaks++,p[3]+tail*dx,p[4]+tail*dy,-p[5]-tail*dz)
-    }else if(a.rain&&age<.27&&i%4===0)dust(a.x,a.ground+.06+age*.54,-a.d,.056+age*.48)
+    }
     if(e.k===13&&(air||age<1.6)){
      const s=(air?.061:.084)*(1+.27*sin(i*12.55+r.time*34))*(1-clamp((age-1.2)*2.5))
      if(!air)obj.rotation.set(0,0,sin(i+r.time*5)*.15)
@@ -57,4 +70,14 @@ export function barrage(scene){
   }
   lines.setDrawRange(0,streaks);trails.visible=streaks>0;activeRange(points,streaks)
  }
+ draw.prepare=()=>{
+  obj.position.set(0,0,-1)
+  obj.scale.setScalar(.01)
+  obj.updateMatrix()
+  for(const m of [sparks,glow]){
+   m.visible=true;m.count=1;m.setMatrixAt(0,obj.matrix)
+   activeRange(m.instanceMatrix,1)
+  }
+ }
+ return draw
 }

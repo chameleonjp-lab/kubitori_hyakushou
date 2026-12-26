@@ -3,7 +3,7 @@ import {activeRange} from './upload.mjs'
 // Only the footprint of the current threat is retained, including on retries.
 import * as T from '../../vendor/three/three.mjs'
 import {controlColors,blastRadius,horseSlope,horseHalfWidth,horseHalfLength,lowHeight,highHeight,attackHeight,barrierDepth,obstacle,volley,timber as profileSpec} from '../core/front.mjs'
-import {earth,dangerRange,paired,sweepAt,arrowPose,mix,clamp} from '../core/sim.mjs?v=sortie1'
+import {earth,dangerRange,paired,sweepAt,arrowPose,mix,clamp} from '../core/sim.mjs?v=field3'
 const {sin,cos,PI,abs,hypot}=Math,tau=2*PI
 const floor=(x,d,h=.066)=>[x,earth(x,d)+h,d]
 const lerp=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)]
@@ -346,7 +346,12 @@ export function attackRanges(scene){
  return function drawRange(r,enabled=true){
   const range=enabled&&!r.entered&&!r.hit&&dangerRange(r)
   root.visible=!!range
-  if(!range)return
+  if(!range){
+   // A temporary guides-off toggle can reuse the current cue. Never pin
+   // an expired volley (including all its arrow paths) between encounters.
+   if(cache&&cache.e!==r.focus)cache=null
+   return
+  }
   const {e,remaining:f}=range
   // Rebuild only on a new threat or a corrected aim. No materials, meshes
   // or per-arrow draw calls are allocated inside the frame loop.

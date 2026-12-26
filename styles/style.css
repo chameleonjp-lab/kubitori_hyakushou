@@ -250,3 +250,5 @@ h2{font-size:clamp(24px,4.5vh,42px);margin:.18em 0 .32em;letter-spacing:.12em}
  #nextGuide i{width:28px;height:28px}
 }
 #controls button:active{transform:translateY(2px)}
+
+.prepareLabels{position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:.012}

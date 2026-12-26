@@ -35,6 +35,7 @@ for(const {locale} of languages){
  assert.equal(Object.values(words).filter(Boolean).length,6)
  assert.notEqual(words.hideNext,words.showNext)
  assert.notEqual(words.random,words.normal)
+ assert.doesNotMatch(words.help,/1[., ]?000/)
 }
 function run(r,to){
  let next=r.next

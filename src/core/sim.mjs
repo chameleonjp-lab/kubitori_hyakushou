@@ -170,13 +170,17 @@ function stream(r){
 // Formation runs at 120 Hz. Keep the following rank for the lifetime of
 // its runner, separate from other runners, comparisons and defeat views.
 const followers=new WeakMap()
-function formation(r){
+// Physics needs steering positions and the locked passing side on every
+// tick. Yaw, stance, and the pursuing blue line only exist for presentation.
+// Even the fastest unit advances at most 3m. From 14m away it cannot
+// enter the 10.5m steering interval on this tick.
+function formation(r,present){
  stream(r)
  const {x,d,time:t,units}=r
  units.length=0
  for(let u of r.squads){
   const dz=u.D-d
-  if(dz< -5||dz>47)continue
+  if(dz< -5||dz>(present?47:14))continue
   const seed=u.id,close=smooth((17-dz)/14)
   const approach=close*(u.archer?.5:u.pace)
   u.d=u.D-approach
@@ -192,6 +196,7 @@ function formation(r){
    X=mix(X,x+side*(u.space+.23*clamp(-gap)),part)
   }
   u.x=X
+  if(!present){units.push(u);continue}
   const passing=smooth((1.4-gap)/2.45)
   u.yaw=mix(atan2(x-X,Math.max(1,u.d-d))*.8+u.side*.32*(1-close),side*.43,passing)
   // Fighters passing the runner engage the flanks. A bystander's
@@ -217,6 +222,7 @@ function formation(r){
   u.recoil=engage*.37*smooth((beat-.46)/.11)*smooth((.81-beat)/.18)
   units.push(u)
  }
+ if(!present)return
  let rank=followers.get(r)
  if(!rank){
   rank=Array.from({length:16},(_,j)=>({team:1,weapon:j%3?'spear':'katana',peasant:j%3>0,
@@ -256,7 +262,7 @@ function issue(r,a,fx){
   e.flight=cueLead(k)
   e.age=e.flight-crossing
  }
- if(volley(k)||k===5||k===11)e.arrows=flight(e)
+ if(volley(k)||k===5||k===11)e.arrows=takeVolley(r,e)
  r.focus=e
  if(ranged(k))r.shots.push(e)
  fx('warn',e)
@@ -335,12 +341,12 @@ function pursuer(r){
  return {team:0,peasant:false,x,d,yaw,phase:r.time*9,step:1-strike,strike,weapon:'none',rear:true,
   edge:{k:3,base,tip,live:r.backTicks>=rearLimit}}
 }
-export function frame(r){
- formation(r)
+export function frame(r,present=true){
+ formation(r,present)
  const e=r.focus
  // See the next attackers before they commit. A passed attacker stays
  // behind the farmer until the chase camera is clear of him.
- for(let n=r.next;n<r.next+4;n++){
+ if(present)for(let n=r.next;n<r.next+4;n++){
   const a=r.course[n]
   if(!a||a.d>r.d+39)break
   if(a.id===e?.id||!closeCombat(a.k))continue
@@ -382,21 +388,66 @@ export function frame(r){
   r.mounts.push({x:shot.x+shot.side*l,d:shot.d+l*horseSlope,yaw:shot.side*PI/2+shot.side*.159,v:9.52})
  }
 }
-// Store each projectile once. The renderer, impact test and embedded arrows
-// sample one trajectory. At the end of the arc the tip lodges in the ground.
-function flight(e){
- const rain=volley(e.k),spread=e.wave,cols=rain?spread+1:9,rows=rain?9:1,arrows=[]
- for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+// Plan a half-course in firing order. Start the second half one tile
+// before camp. One row per physics tick bounds work even for a fire shower.
+// A new runner (including a camp restart) owns an independent schedule.
+// Shooting consumes its entry, so no spent arrow data stays in the plan.
+const schedules=new WeakMap()
+function prepareVolley(r){
+ let q=schedules.get(r)
+ if(!q||q.course!==r.course){
+  q={course:r.course,next:r.next,rows:new Map(),job:null,after:0}
+  schedules.set(r,q)
+ }
+ if(r.d<q.after)return
+ if(!q.job){
+  const limit=r.d<edge/2-50?edge/2:edge
+  while(q.next<r.course.length){
+   const e=q.course[q.next]
+   if(e.d>=limit){q.after=edge/2-50;return}
+   q.next++
+   if(e.id<r.next||!(volley(e.k)||e.k===5||e.k===11))continue
+   q.job={e,row:0,arrows:[]}
+   q.rows.set(e.id,q.job)
+   break
+  }
+  if(!q.job){q.after=Infinity;return}
+ }
+ if(prepareRow(q.job))q.job=null
+}
+function prepareRow(job){
+ const {e,arrows}=job,j=job.row++
+ const rain=volley(e.k),spread=e.wave,cols=rain?spread+1:9
+ for(let i=0;i<cols;i++){
   const id=e.seed*109+i+j*cols
-  const x=e.x+(i-(cols-1)/2)*(rain?.43:.36)+(keyed(id)-.5)*(rain?.245:.083)
+  const x=(i-(cols-1)/2)*(rain?.43:.36)
+  const offset=(keyed(id)-.5)*(rain?.245:.083)
   const d=e.d+(rain?(j-4)*.64+(keyed(id+22)-.5)*.29:0)
-  const fromX=rain?x+e.side*(2.3+keyed(id+1)*4.1):x+e.side*(e.k===11?2:10)
+  const fromX=e.side*(rain?2.3+keyed(id+1)*4.1:e.k===11?2:10)
   const fromD=d+(rain?9.1+keyed(id+4)*5.7:e.k===11?14:3.8)
-  const arrival=e.flight+(rain?.125+(.027*(j-4))+.072*keyed(id+5)+Math.abs(i-spread/2)*.022*(keyed(id+42)-.5):0)
+  const arrival=cueLead(e.k)+(rain?.125+.027*(j-4)+.072*keyed(id+5)+Math.abs(i-spread/2)*.022*(keyed(id+42)-.5):0)
   const top=rain?4.3+3.75*keyed(id+9):.12
-  const ground=earth(x,d)
-  arrows.push({x,d,fromX,fromD,arrival,top,ground,
-    y0:earth(fromX,fromD)+1.42,y1:ground+(rain?.045:attackHeight(e.k)),rain})
+  // Until aim is locked, y1 holds the lateral jitter separately to
+  // retain the exact floating-point addition order of the collision model.
+  arrows.push({x,d,fromX,fromD,arrival,top,ground:0,y0:0,y1:offset,rain})
+ }
+ return job.row===(rain?9:1)
+}
+// Lock the actual aim and ground heights at the original warning tick.
+// Complete an unfinished row schedule synchronously on a jump in distance.
+function takeVolley(r,e){
+ const q=schedules.get(r),job=q.rows.get(e.id)??{e,row:0,arrows:[]}
+ if(q.job===job)q.job=null
+ q.rows.delete(e.id)
+ const count=volley(e.k)?9:1
+ while(job.row<count)prepareRow(job)
+ const arrows=job.arrows
+ for(const a of arrows){
+  a.x=e.x+a.x+a.y1
+  a.fromX+=a.x
+  a.ground=earth(a.x,a.d)
+  a.y0=earth(a.fromX,a.fromD)+1.42
+  a.y1=a.ground+(a.rain?.045:attackHeight(e.k))
  }
  return arrows
 }
@@ -469,7 +520,9 @@ export function threat(r){
  if(eta<-.17)return null
  return {k:e.k,side:e.side,paired:paired(e),eta,dist:eta*speed,action:response[e.k],now:cueOpen(e.k,eta)}
 }
-export function step(r,fx=()=>{}){
+// The final tick of a display frame produces a complete cast. A fatal
+// tick or the finish can end a batch early and must also have a full cast.
+export function step(r,fx=()=>{},present=true){
  if(r.hit||r.entered)return
  if(r.early&&r.focus&&timeToCrossing(r,r.focus)<=cueLead(r.focus.k)){
   begin(r,r.early.a,r.early.id)
@@ -508,6 +561,7 @@ export function step(r,fx=()=>{}){
  let l=hypot(r.x-x,r.d-d,earth(x,d)-earth(r.x,r.d))
  r.phase+=Math.sign(v)*l*strideRate;r.dist+=l;r.best=Math.max(r.best,r.d)
  r.shake=Math.max(0,r.shake-dt*3);r.nearMiss=Math.max(0,r.nearMiss-dt*2.2)
+ prepareVolley(r)
  const next=r.course[r.next]
  if(!r.focus&&next&&next.d-r.d<=(ranged(next.k)?next.flight*speed:10.45))issue(r,next,fx)
  for(let q of r.shots){
@@ -531,7 +585,8 @@ export function step(r,fx=()=>{}){
   if(e.strikeEta!=null)e.strikeEta=Math.min(eta,e.strikeEta-dt)
   else if(eta<=guideLead(e.k))e.strikeEta=eta
  }
- frame(r)
+ present=present||r.d>=edge||r.backTicks>=rearLimit
+ frame(r,present)
  if(r.backTicks>=rearLimit){
   r.hit={rear:true,id:r.next}
   return
@@ -552,11 +607,12 @@ export function step(r,fx=()=>{}){
   // An incorrect control still costs the attempt and never earns a dodge.
   else if(ranged(e.k)?e.age>e.flight+.51:
           r.d>e.d+1.13||(closeCombat(e.k)&&eta< -arcEnd-wingDelay)){
-   if(!e.evaded){r.hit={k:e.k,id:e.id,wrong:true};return}
+   if(!e.evaded){r.hit={k:e.k,id:e.id,wrong:true};if(!present)frame(r);return}
    if(r.attacker)r.passed={fighters:[r.attacker,r.pincer].filter(Boolean),side:e.side,d:e.d,when:r.time}
    r.next++;r.focus=null;r.nearMiss=1;fx('clear',e)
   }
  }
+ if(r.hit&&!present)frame(r)
  if(!r.hit&&r.d>=r.cp+sector&&r.cp+sector<edge&&r.next>=firstInSector[r.cp/sector+1])r.cp+=sector
  if(a>=0&&r.t+eps>=ends[a]){r.a=-1;if(r.q)begin(r,r.q.a,r.q.id)}
  if(!r.hit&&r.d>=edge){r.entered=true;r.d=edge;r.cp=edge}

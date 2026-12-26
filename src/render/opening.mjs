@@ -3,8 +3,8 @@ import {activeRange} from './upload.mjs'
 // The two lines fire across the same ground as the chase. A clock local to
 // the opening ends exactly at the first simulation pose of the skirmish.
 import * as T from '../../vendor/three/three.mjs'
-import {V,mesh,banner,gun,tent} from './land.mjs?v=sortie1'
-import {earth,keyed,clamp,mix} from '../core/sim.mjs?v=sortie1'
+import {V,mesh,banner,gun,tent} from './land.mjs?v=field3'
+import {earth,keyed,clamp,mix} from '../core/sim.mjs?v=field3'
 const {sin,cos,atan2,PI,abs,hypot}=Math,up=V(0,1,0)
 const smooth=x=>clamp(x)**2*(3-2*clamp(x))
 export const call=3.95,charge=4.98,openingLength=8.8
@@ -220,5 +220,11 @@ export function mobilize(scene,farmer){
   }
   activeRange(smoke.instanceMatrix,smoke.count)
  }
- return {show,hide(d,t){root.visible=false;camp.visible=d<32;if(camp.visible)for(let fn of cloth)fn(t+openingLength)}}
+ return {show,hide(d,t){
+  // Formation rows retain references to the original runner and its squad.
+  // Recreate the rows on the next opening, keeping only reusable meshes.
+  initial=ranks=null
+  root.visible=false;camp.visible=d<32
+  if(camp.visible)for(let fn of cloth)fn(t+openingLength)
+ }}
 }

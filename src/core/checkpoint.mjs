@@ -1,6 +1,6 @@
 import {validSeed} from './sortie.mjs'
 import {startAt} from './front.mjs'
-import {dt,runner} from './sim.mjs?v=sortie1'
+import {dt,runner} from './sim.mjs?v=field3'
 
 export const halfway=500
 export const checkpointKey='sekigahara/checkpoint-1000-500-v1'

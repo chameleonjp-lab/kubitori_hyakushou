@@ -1,9 +1,9 @@
 import {activeRange} from './upload.mjs'
-import {fieldCulling} from './culling.mjs?v=sortie1'
+import {fieldCulling} from './culling.mjs?v=field3'
 import {plan,obstacle,laneAt,lowHeight,timber} from '../core/front.mjs'
-import {haze} from './lighting.mjs'
+import {haze} from './lighting.mjs?v=field3'
 import * as T from '../../vendor/three/three.mjs'
-import {earth,keyed as rand,clamp,edge} from '../core/sim.mjs?v=sortie1'
+import {earth,keyed as rand,clamp,edge} from '../core/sim.mjs?v=field3'
 const {sin,cos,PI}=Math
 export const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const wood=new T.MeshLambertMaterial({color:0x71432a})
@@ -65,23 +65,29 @@ export function banner(g,x,y,z,kind,angle=0){
   attr.needsUpdate=true;geo.computeVertexNormals()
  }
 }
+// Every curtain is cut from the same pleated panel. Only its local
+// transform varies. Banner cloth has its own animated geometry and UVs.
+let curtain
+function panel(){
+ if(curtain)return curtain
+ const geo=new T.PlaneGeometry(3,2.25,21,4)
+ const attr=geo.attributes.position
+ for(let i=0;i<attr.count;i++){
+  const xx=attr.getX(i),v=attr.getY(i)
+  attr.setXYZ(i,xx,v-.115*cos(xx*1.04),.066*sin(xx*10+v*.63)+.12*cos(xx*1.04))
+ }
+ geo.computeVertexNormals()
+ const mat=mon(2).clone()
+ mat.map=mon(2).map.clone();mat.map.offset.set(-.28,.046);mat.map.repeat.set(1.56,.55);mat.map.needsUpdate=true
+ return curtain={geo,mat}
+}
 export function tent(g,x,y,z,rot){
  const o=new T.Group();o.position.set(x,y,z);o.rotation.y=rot;g.add(o)
  for(let u of [-3,3])line(o,V(u,0),V(u,2.68),.043)
  // Keep the central joint behind the cloth instead of over the commander's head.
  line(o,V(0,0,-.15),V(0,2.25,-.15),.036)
- for(let u of [-1.5,1.5]){
-  const geo=new T.PlaneGeometry(3,2.25,21,4)
-  const attr=geo.attributes.position
-  for(let i=0;i<attr.count;i++){
-   const xx=attr.getX(i),v=attr.getY(i)
-   attr.setXYZ(i,xx,v-.115*cos(xx*1.04),.066*sin(xx*10+v*.63)+.12*cos(xx*1.04))
-  }
-  geo.computeVertexNormals()
-  const mat=mon(2).clone()
-  mat.map=mon(2).map.clone();mat.map.offset.set(-.28,.046);mat.map.repeat.set(1.56,.55);mat.map.needsUpdate=true
-  mesh(o,geo,mat,u,1.31,0)
- }
+ const {geo,mat}=panel()
+ for(let u of [-1.5,1.5])mesh(o,geo,mat,u,1.31,0)
 }
 export function camp(g){
  for(let j=-1;j<=1;j++)tent(g,j*6-1.42,0,-3.8,0)
@@ -91,6 +97,9 @@ export function camp(g){
   banner(g,i*2.85,0,-2.6,2,-.31*i)
  }
 }
+// Wheels of a given type have identical geometry, including the UV seam.
+const cartWheel=new T.TorusGeometry(.61,.087,6,18)
+const gunWheel=new T.TorusGeometry(.44,.062,6,18)
 function barrier(parent,e){
  const g=new T.Group();parent.add(g)
  const pt=(x,h,z=0)=>V(x,earth(x,e.d)+h,z)
@@ -106,7 +115,7 @@ function barrier(parent,e){
   }
   if(stump&&Math.abs(x)>2)line(g,pt(x,.16),pt(x+.38,lowHeight-.04,.19),.086)
   if(axle&&Math.abs(x)===timber.hub){
-   let wheel=mesh(g,new T.TorusGeometry(.61,.087,6,18),wood,x,earth(x,e.d)+h,0);wheel.rotation.y=PI*.5
+   let wheel=mesh(g,cartWheel,wood,x,earth(x,e.d)+h,0);wheel.rotation.y=PI*.5
    for(let k=0;k<5;k++)line(g,pt(x,h+.586*cos(k*PI/5),.586*sin(k*PI/5)),pt(x,h-.586*cos(k*PI/5),-.586*sin(k*PI/5)),.042)
   }
  }
@@ -117,7 +126,7 @@ export function gun(g,x,d){
  line(o,V(0,.46,-.69),V(0,.89,.82),.19,bm)
  for(let t of [.23,.42,.93])line(o,V(0,.46+.43*t,-.69+t*1.51),V(0,.47+.43*t,-.64+t*1.51),.207,bronze)
  for(let i of [-1,1]){
-  let wheel=mesh(o,new T.TorusGeometry(.44,.062,6,18),wood,i*.37,.48,0);wheel.rotation.y=PI/2
+  let wheel=mesh(o,gunWheel,wood,i*.37,.48,0);wheel.rotation.y=PI/2
   for(let j=0;j<5;j++){
    let a=j*PI/5
    line(o,V(i*.37,.48+sin(a)*.42,cos(a)*.42),V(i*.37,.48-sin(a)*.42,-cos(a)*.42),.024)
@@ -195,11 +204,27 @@ export function skyLight(scene,sky,duel=false){
   uv.setXY(i,.52+(u-.75)*3.15,.205+(v-.5)*3.15)
  }
  sky.wrapS=T.MirroredRepeatWrapping;sky.needsUpdate=true
- return (x,d,cam)=>{sun(x,d);dome.rotation.y=0;dome.position.copy(cam.position)}
+ // Rows of the panoramic sphere are indexed from the north pole down.
+ // In the chase, skip rows completely below the opaque part of the ground.
+ // A point at least 20m below the eye on the 85m sphere crosses ground
+ // within 18m for a camera below 3.8m, even at the lowest terrain (-.307m).
+ // The first two full rows below the equator stay for a conservative margin.
+ const cutoff=40*3+14*40*6 // polar cap, then fourteen full rows
+ return (x,d,cam,chase=false)=>{
+  sun(x,d);dome.rotation.y=0;dome.position.copy(cam.position)
+  const eye=cam.position
+  const bounded=chase&&eye.y>.65&&eye.y<3.8&&Math.abs(eye.x)<20
+  geom.setDrawRange(0,bounded?cutoff:geom.index.count)
+ }
 }
 // Keep the three landscape buffers resident. Positions are reconstructed
 // from local offsets so thousands of backtracks cannot accumulate drift.
-function turf(x,d,width,depth,n,tex,flat=false,existing){
+function finish(job){
+ let result
+ do{result=job.next()}while(!result.done)
+ return result.value
+}
+function* turf(x,d,width,depth,n,tex,flat=false,existing){
  const g=existing?.geometry??new T.PlaneGeometry(width,depth,n,Math.floor(n*depth/width))
  const p=g.attributes.position
  if(!existing){
@@ -221,8 +246,11 @@ function turf(x,d,width,depth,n,tex,flat=false,existing){
   p.setY(j,flat?0:earth(a,z))
   g.attributes.color.setXYZ(j,v,v*(.92+.22*sin(a*.34)),v*.85)
   g.attributes.uv.setXY(j,.203*a,-.203*z)
+  if(j%384===383)yield
  }
+ yield
  g.computeVertexNormals()
+ yield
  // Bake soft indirect shading and directional light into the fixed relief.
  const normals=g.attributes.normal
  for(let i=0;i<c.length;i+=3){
@@ -252,7 +280,7 @@ function turf(x,d,width,depth,n,tex,flat=false,existing){
  m.receiveShadow=true
  return m
 }
-function meadow(root,seed,efficient,existing){
+function* meadow(root,seed,efficient,existing){
  // Curved individual blades in clumps, mixed with flattened stalks and debris.
  const geo=existing?.geometry??new T.BufferGeometry()
  if(!existing){
@@ -264,6 +292,7 @@ function meadow(root,seed,efficient,existing){
  const {position:v,color:C}=geo.attributes,ix=geo.index.array
  let n=0,count=0
  for(let j=0;j<1270;j++){
+  if(j&&j%96===0)yield
   let x=(rand(j*.355+seed)-.5)*52,d=rand(j+.6+seed)*54+seed-2
   let clear=sin(x*.68+d*.21)*cos(.77*d-x*.23)
   const h=(.051+rand(j)*.31)*(clear>.09?1:.27)*[1.16,.6,1.58,.86,.7,.42,1.31,.92][laneAt(seed+20)]
@@ -293,7 +322,7 @@ function meadow(root,seed,efficient,existing){
  return m
 }
 export function ground(scene,tex,duel=false){
- if(duel){scene.add(turf(0,0,36,36,8,tex,true));camp(scene);return}
+ if(duel){scene.add(finish(turf(0,0,36,36,8,tex,true)));camp(scene);return}
  const efficient=tex.colorSpace===T.NoColorSpace,tiles=[],flags=[]
  // Three overlapping ranges are enough for the chase and far fog. Recycle
  // buffers at 50 m boundaries rather than keep 1 km of grass on the phone.
@@ -311,16 +340,23 @@ export function ground(scene,tex,duel=false){
   tiles.push({chunk,rocks,symbols,matrices:new Float32Array(115*16),selected:new Uint8Array(115)})
  }
  const dummy=new T.Object3D(),selection=fieldCulling()
- function rebuild(id){
-  const tile=tiles[(id%3+3)%3],{chunk,rocks,symbols}=tile
-  if(tile.id===id)return
-  tile.id=id
-  const z=id*50
-  const ground=turf(0,z+25,84,50,efficient?56:84,tex,false,tile.ground)
-  tile.grass=meadow(chunk,z,efficient,tile.grass)
+ function* rebuild(tile,id,low){
+  const {chunk,rocks,symbols}=tile,z=id*50
+  const ground=yield* turf(0,z+25,84,50,efficient?56:84,tex,false,tile.ground)
   if(!tile.ground){chunk.add(ground);tile.ground=ground}
   selection.invalidate(ground.geometry)
+  yield
+  ground.geometry.computeBoundingSphere()
+  yield
+  if(low)selection.prepare(ground.geometry)
+  yield
+  tile.grass=yield* meadow(chunk,z,efficient,tile.grass)
   selection.invalidate(tile.grass.geometry)
+  yield
+  tile.grass.geometry.computeBoundingSphere()
+  yield
+  if(low)selection.prepare(tile.grass.geometry)
+  yield
   for(let j=0;j<115;j++){
    const d=z+rand(j*15+id)*50,x=(rand(j+.1+id*121)-.5)*40,s=.037+.094*rand(j*.21)
    dummy.position.set(x,earth(x,d)-.014,-d);dummy.scale.set(s,s*.68,s*1.42)
@@ -334,6 +370,7 @@ export function ground(scene,tex,duel=false){
    const item=symbols[j],k=id*17+j
    let x=(rand(k*3.4+7)-.5)*42,d=z+rand(k+25)*50
    if(Math.abs(x)<4.1)x+=Math.sign(x||1)*4.1
+   item.wind=undefined
    item.x=x;item.d=d;item.y=earth(x,d);item.group.rotation.y=rand(k)*2.54-1.27
    item.group.position.set(x,item.y,-d)
   }
@@ -341,14 +378,47 @@ export function ground(scene,tex,duel=false){
  // Keep the same three tiles through a retreat. Rebuilding the first
  // tile at 9 m, then undoing and repeating that work cost three uploads.
  let first=null
- function scroll(d,low){
+ function assign(d,low){
   if(first===null||d<first*50+6||d>=(first+1)*50+12){
    first=Math.floor((d-9)/50)
-   for(let i=first;i<first+3;i++)rebuild(i)
+   for(let id=first;id<first+3;id++){
+    const tile=tiles[(id%3+3)%3]
+    if(tile.id===id)continue
+    // Supersede unfinished work when a retreat or restart changes the
+    // window. Each job overwrites its own complete, fixed-capacity slot.
+    tile.id=id
+    tile.job=rebuild(tile,id,low)
+   }
   }
+ }
+ // Reuse the same slots after a long jump. The caller can yield between
+ // slices while the old menu is still visible and the run has no clock.
+ function relocate(d,low){
+  assign(d,low)
+  if(!tiles.some(tile=>tile.job))return
+  return (async()=>{
+   let begin=performance.now()
+   for(const tile of tiles)while(tile.job){
+    if(tile.job.next().done)tile.job=null
+    if(performance.now()-begin>=4){
+     await new Promise(resolve=>requestAnimationFrame(resolve))
+     begin=performance.now()
+    }
+   }
+  })()
+ }
+ function scroll(d,low){
+  assign(d,low)
   for(const tile of tiles){
    const dz=tile.id*50-d
    tile.chunk.visible=dz<70&&dz> -62
+   // A forward handoff happens 88m ahead of the camera. Use the
+   // invisible 18m before the 70m boundary to generate one slice per
+   // paint. A jump to camp or a retreat may need the tile immediately.
+   if(tile.job){
+    if(tile.chunk.visible||!tile.grass){finish(tile.job);tile.job=null}
+    else if(tile.job.next().done)tile.job=null
+   }
    tile.grass.visible=dz<(low?33:51)
   }
  }
@@ -387,12 +457,31 @@ export function ground(scene,tex,duel=false){
    if(grass.visible)selection.clip(grass.geometry,low)
   }
  }
- return {flags,scroll,clip}
+ return {flags,scroll,clip,relocate}
+}
+// The headquarters is rigid. Bake transforms in its local frame before
+// placing it at the finish. Keep separate materials and the same shadows.
+function groupCamp(hq){
+ const batches=new Map()
+ hq.updateMatrixWorld(true)
+ hq.traverse(o=>{
+  if(!o.isMesh||o.geometry!==cylinder&&o.geometry!==curtain.geo)return
+  if(!batches.has(o.material))batches.set(o.material,[])
+  batches.get(o.material).push(o)
+ })
+ for(const [material,parts] of batches){
+  const group=new T.InstancedMesh(parts[0].geometry,material,parts.length)
+  parts.forEach((part,i)=>{
+   group.setMatrixAt(i,part.matrixWorld)
+   part.removeFromParent()
+  })
+  group.castShadow=group.receiveShadow=true
+  hq.add(group)
+ }
 }
 export function landmarks(scene){
  const hq=new T.Group()
- hq.position.set(0,earth(0,edge),-edge)
- scene.add(hq);camp(hq)
+ camp(hq)
  for(let i of [-1,1]){
   // The runner passes between the two curtains before the final metre.
   tent(hq,i*4.54,0,1.48,-i*.08)
@@ -404,6 +493,9 @@ export function landmarks(scene){
   hq.add(standard);banner(standard,0,0,0,0,i*.22)
  }
  line(hq,V(-1.87,3.15,1.46),V(1.87,3.15,1.46),.063)
+ groupCamp(hq)
+ hq.position.set(0,earth(0,edge),-edge)
+ scene.add(hq)
  const props=[{obj:hq,d:edge+1}],battery=[]
  let current=plan
  for(const e of plan){
@@ -411,7 +503,7 @@ export function landmarks(scene){
   if(e.k===2)battery.push({d:e.d+10,obj:gun(scene,e.side*8,e.d+10)})
  }
  props.push(...battery)
- return (d,course=plan)=>{
+ function show(d,course=plan){
   if(course!==current){
    let i=0
    for(const e of course)if(e.k===2){
@@ -424,6 +516,9 @@ export function landmarks(scene){
   }
   for(const {obj,d:z} of props)obj.visible=z-d> -4.7&&z-d<64
  }
+ show.hq=hq
+ show.groups=props.map(item=>item.obj)
+ return show
 }
 
 // Rigid cannon spokes, rails and pegs share one cylinder. Keep separate batches

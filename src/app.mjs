@@ -1,20 +1,20 @@
 import {newSeed} from './core/sortie.mjs'
-import {sortieText} from './i18n/sortie.mjs'
-import {checkpoint,checkpointKey,randomKey,halfway} from './core/checkpoint.mjs?v=sortie1'
+import {sortieText} from './i18n/sortie.mjs?v=field3'
+import {checkpoint,checkpointKey,randomKey,halfway} from './core/checkpoint.mjs?v=field3'
 import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
-import {description,openingLength,orderAt} from './render/opening.mjs?v=sortie1'
-import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=strike1'
-import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs?v=sortie1'
+import {description,openingLength,orderAt} from './render/opening.mjs?v=field3'
+import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=field3'
+import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs?v=field3'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
-import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=camp1'
+import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=field3'
 import {brush,rankBrush,clearBrush} from './ui/brush.mjs'
-import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs'
-import {entryTime,entryView} from './core/entry.mjs?v=sortie1'
-import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs?v=sortie1'
-import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=sortie1'
-import {theater} from './render/paint.mjs?v=sortie1'
+import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs?v=field3'
+import {entryTime,entryView} from './core/entry.mjs?v=field3'
+import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs?v=field3'
+import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=field3'
+import {theater} from './render/paint.mjs?v=field3'
 const countStart=setupStarts(window),camp=checkpoint(),randomCamp=checkpoint(undefined,true)
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let playedMoves=0
@@ -30,25 +30,18 @@ const clearKey='sekigahara/cleared-1000-v1',nextKey='sekigahara/preview',guideKe
 const words=()=>sortieText(lang.locale)
 function load(key){try{return localStorage.getItem(key)}catch{return null}}
 function save(key,value){try{localStorage.setItem(key,value)}catch{}}
-let learned=0,cleared=load(clearKey)==='yes'
+let learned=0
 let showNext=load(nextKey)!=='off',normalHints=load(guideKey)!=='off'
-function unlockSortie(){
- cleared=true
- save(clearKey,'yes')
-}
 function recall(){
  try{
   const n=Number(localStorage.getItem(routeKey))
   if(Number.isInteger(n)&&n>learned&&n<=plan.length)learned=n
  }catch{}
 }
-// Older versions saved all 66 dodges and removed the camp on entry.
-if(!cleared&&load(clearKey)===null&&load(routeKey)===String(plan.length)&&!camp.available())unlockSortie()
 function remember(count){
  if(count<=learned)return
  recall()
  if(count<=learned)return
- if(count===plan.length&&!cleared&&load(clearKey)!=='yes')save(clearKey,'pending')
  learned=count
  try{localStorage.setItem(routeKey,String(count))}catch{}
 }
@@ -64,7 +57,8 @@ function previewNext(){
  symbol.setAttribute('href','#'+['roll','jump','back'][action])
  preview.setAttribute('aria-label',lang.next+' '+moves()[action])
 }
-let sound=true,ready=false,slow=0,entry=0
+let sound=true,ready=false,loadFailed=false,slow=0,entry=0,deploying=false
+let pressure=0,limited=false,interruptedTap=null
 try{sound=localStorage.getItem('sekigahara/sound')!=='off'}catch{}
 function soundLabel(){
  for(const node of [$('.sound'),$('#endSound')]){
@@ -76,7 +70,7 @@ function toggle(){sound=!sound;try{localStorage.setItem('sekigahara/sound',sound
  unlock(sound);soundLabel()
 }
 function refreshCamp(){
- const normal=camp.available(),random=cleared&&randomCamp.available()
+ const normal=camp.available(),random=randomCamp.available()
  for(const button of document.querySelectorAll('#continue,#options .continue')){
   const homeButton=button.id==='continue'
   const available=homeButton?normal||random:r?.shuffleSeed?random:normal
@@ -86,19 +80,19 @@ function refreshCamp(){
   button.textContent=campText(lang.locale).resume+(black?' · '+words().random:'')
  }
 }
+const preparation=$('#preparation'),progress=$('#musterGauge')
 function heading(){
+ preparation.hidden=ready||loadFailed
+ preparation.querySelector('label').textContent=japanese()?'出陣の支度中…':lang.loading+'…'
+ $('.sorties').hidden=!ready
  refreshCamp()
- $('#random').hidden=!cleared
- $('.sorties').classList.toggle('unlocked',cleared)
  for(const [id,name] of [['#start',words().normal],['#random',words().random]]){
   const button=$(id)
   button.disabled=!ready
-  button.textContent=ready?lang.start:lang.loading
-  if(cleared){
-   const tag=document.createElement('small')
-   tag.textContent=name
-   button.append(tag)
-  }
+  button.textContent=lang.start
+  const tag=document.createElement('small')
+  tag.textContent=name
+  button.append(tag)
  }
 }
 function help(){
@@ -136,7 +130,7 @@ function resize(){
  backdropReady=false
  const rect=$('#game').getBoundingClientRect()
  w=rect.width;h=rect.height
- stage?.resize(w,h,low)
+ stage?.resize(w,h,low,limited)
 }
 let menuSource=null
 function dialog(era,title,desc,options){
@@ -155,6 +149,31 @@ function dialog(era,title,desc,options){
  }
 }
 const milestone=$('#milestone'),passage=$('#passage')
+// Paint the first counters and sector banner while the opening is being
+// uploaded. A font load alone does not warm up their first WebKit layout.
+// Include the SVG controls so the first combat frame isn't also their
+// first paint. The sample is inert and never accepts input.
+async function withLabels(prime){
+ const sample=document.createElement('div'),status=$('#status')
+ const targets=[status,passage,$('#controls')]
+ const slots=targets.map(el=>[el,el.nextSibling])
+ sample.setAttribute('aria-hidden','true')
+ sample.inert=true
+ sample.className='prepareLabels'
+ $('#where').textContent=lang.zones[0]+' · '+lang.left+' '+metres(edge)
+ $('#distance').textContent=lang.distance+' '+metres(0)
+ $('#evades').textContent=lang.dodges+' '+evadesText(0)
+ passage.innerHTML='<small>'+sector+' m</small><strong>'+lang.shouts[0]+'</strong>'
+ passage.hidden=false
+ sample.append(...targets)
+ $('#game').append(sample)
+ try{await prime()}finally{
+  passage.hidden=true
+  passage.replaceChildren()
+  for(const [el,sibling] of slots)$('#hud').insertBefore(el,sibling)
+  sample.remove()
+ }
+}
 // Announce a first crossing only. The simulation's sector never decreases,
 // so neither a retreat nor a resume can replay the signal.
 let shoutUntil=-1
@@ -199,12 +218,15 @@ function reset(){frameBegin=null;dismissMark();queue=[];held.clear();if(r){r.hel
 function dismissEnding(){
  clearShare();tale.reset();$('#gate').hidden=true;$('#goldDust').replaceChildren()
 }
+function graphicsLost(){return stage?.gpu?.getContext().isContextLost()}
 function home(){
  $('#home').inert=false
  dismissEnding()
- recording=null;runStats=null;lastStall=null
+ recording=null;runStats=null;lastStall=null;interruptedTap=null
  $('#game').classList.remove('opening','cleared','failed','falling','entering');fall=null;entry=0;mode='home';paused=false;reset();r=null;quiet();heading();$('#overlay').hidden=true;$('#home').hidden=false;field.hidden=$('#hud').hidden=true
+ backdropReady=false
  menuSource?.focus({preventScroll:true});menuSource=null
+ if(graphicsLost())loadingError()
 }
 function score(){
  return `<div class="score"><div>${lang.distance}<strong>${metres(r.d)}</strong></div><div>${lang.dodges}<strong>${evadesText(r.next)}</strong></div></div>`
@@ -212,7 +234,7 @@ function score(){
 function enterCamp(){
  if(!r.entered||r.d<edge||mode!=='run')return
  // Freeze the score at the threshold. Only the presentation clock moves.
- unlockSortie()
+ save(clearKey,'yes')
  activeCamp().clear()
  mode='entry';entry=0;queue=[];held.clear();dismissMark()
  $('#game').classList.add('entering')
@@ -268,21 +290,35 @@ function resumeCamp(slot){
 }
 function continueRun(){
  if(mode!=='home')return resumeCamp(activeCamp())
- if(!cleared||!randomCamp.available())return resumeCamp(camp)
+ if(!randomCamp.available())return resumeCamp(camp)
  if(!camp.available())return resumeCamp(randomCamp)
  dialog(lang.era,campText(lang.locale).resume,'',[
   [words().normal,()=>resumeCamp(camp)],[words().random,()=>resumeCamp(randomCamp)],[lang.back,home]])
 }
-function start(saved=null,random=!!r?.shuffleSeed){
- if(!ready||!['home','failed','done'].includes(mode))return
+async function start(saved=null,random=!!r?.shuffleSeed){
+ if(deploying||!ready||!['home','failed','done'].includes(mode))return
+ // A result can outlive its WebGL context. Do not count an invisible run.
+ if(graphicsLost())return loadingError()
+ const relocation=stage.relocate(saved?.d??0)
+ if(relocation){
+  const game=$('#game')
+  deploying=game.inert=true
+  // Unlock in the tap task, even if the terrain needs more than one frame.
+  unlock(sound)
+  try{await relocation}
+  catch(error){console.error(error);loadingError();return}
+  finally{deploying=game.inert=false}
+  if(loadFailed||graphicsLost())return loadingError()
+  if(document.hidden)return home()
+ }
  $('#home').inert=false;menuSource=null
  dismissEnding()
  recall()
  const retry=mode==='failed'||saved!==null
  if(!retry||!recording)recording=openingRecord()
  fall=null;entry=0;quiet(false)
- lastStall=null;runStats=runRecord();playedMoves=0
- r=saved??runner(random&&cleared?{shuffleSeed:newSeed()}:{})
+ lastStall=null;interruptedTap=null;runStats=runRecord();playedMoves=0
+ r=saved??runner(random?{shuffleSeed:newSeed()}:{})
  hints=r.shuffleSeed?true:normalHints
  t=r.time
  lastMetre=lastCount=lastGauge=-1;previous=-1;preview.hidden=true
@@ -317,8 +353,16 @@ function settings(){
 }
 function pausePanel(){
  dialog(lang.era,lang.pause,(mode==='opening'?description(t)+'<br>':'')+score(),[
- [lang.resume,()=>{if(document.hidden)return
- reset();paused=false;$('#overlay').hidden=true;unlock(sound);if(mode==='entry')fx('resumeFinish',entry)
+ [lang.resume,()=>{if(document.hidden||graphicsLost())return
+ reset()
+ // Only a real key or tap queued before a safety stop can be replayed.
+ // Treat it as released so an interrupted backstep can never stick.
+ if(interruptedTap&&mode==='run'){
+  const {a,id}=interruptedTap
+  press(r,a,id);release(r,id)
+ }
+ interruptedTap=null
+ paused=false;$('#overlay').hidden=true;unlock(sound);if(mode==='entry')fx('resumeFinish',entry)
  else if(mode==='opening'||mode==='run')fx('battle',mode==='opening'?t:openingLength+r.time,r.next)
  resumeAudio()
  if(mode==='entry'&&entry>=entryTime)tale.show(entry)
@@ -354,15 +398,20 @@ function finishFall(){
  refreshCamp()
  fx('result',r.next)
 }
-function update(){
+function update(present){
  if(mode==='opening'){
   t+=dt
-  if(t>=openingLength-1e-7){t=0;mode='run'}
+  if(t>=openingLength-1e-7){
+   // Present the interactive start at 0 m before arming its clock,
+   // exactly like a restart from camp. No physics tick from the intro
+   // and no time spent painting the first controls can consume a cue.
+   t=0;mode='run';acc=0;last=0
+  }
   return
  }
  if(mode==='run'){
   const prior=r.cp
-  step(r,battleEvent)
+  step(r,battleEvent,present)
   // Follow the actual pose change, including early and buffered inputs.
   const moves=r.performances[0]+r.performances[1]+r.performances[2]
   if(moves!==playedMoves){
@@ -404,7 +453,7 @@ function label(node,text){
  if(node.textContent!==text)node.textContent=text
 }
 function paint(){
- if(mode==='home'||field.hidden||!stage||mode==='done'||(mode==='entry'&&entry>=entryTime))return
+ if(deploying||mode==='home'||field.hidden||!stage||mode==='done'||(mode==='entry'&&entry>=entryTime))return
  if(mode==='entry')$('#gate').hidden=paused
  // At first launch the visible canvas already contains the formation at
  // time zero. Uncover that frame without queuing the same costly pass twice.
@@ -465,13 +514,26 @@ function loop(now){
  }
  const entered=performance.now()
  // Simulation always consumes elapsed browser time. Stalls never trigger slow motion.
+ // Adapt only to sustained pressure. Keep all attackers, collision ticks,
+ // input times and the native-resolution HUD at every level.
+ if(low&&!limited){
+  pressure=Math.max(0,pressure+(delta>.036?1:-.5))
+  if(pressure>=10){limited=true;resize()}
+ }
  if(delta>.100001){
   if(!low){low=true;resize()}
   if(mode!=='opening'){
    lastStall=stallNote(r.d,now-last,frameBegin,renderBegin,frameEnd,entered)
+   // reset() cancels pointer captures. A frame stall can arrive between
+   // the input event and the next physics tick. Preserve the first choice
+   // during a visible threat, including an incorrect choice.
+   if(dangerRange(r)&&r.a===-1&&!r.early)interruptedTap=queue.find(v=>v.type==='down')??null
    pause();return
   }
-  last=now;return
+  // The opening has no player input. Keep it in sync with its audio
+  // even on a device that cannot submit a single frame within 100ms.
+  // Never carry time from a late opening frame into live combat.
+  delta=Math.min(delta,Math.max(0,openingLength-t-acc))
  }
  if(!low){slow=Math.max(0,slow+(delta>.0334?2:-.24));if(slow>8){low=true;resize()}}
  last=Math.max(last,now);acc+=delta
@@ -484,7 +546,7 @@ function loop(now){
    handle(v);if(v.type==='down')accepted=true
   }
   if(mode==='run'&&r.held!=null&&!held.has(r.held)&&!queue.some(v=>v.id===r.held))release(r,r.held)
-  acc-=dt;update()
+  acc-=dt;update(acc+1e-10<dt)
  }
  frameBegin=entered
  renderBegin=performance.now()
@@ -517,9 +579,10 @@ window.addEventListener('touchend',e=>{
  for(const id of held)if(typeof id==='number')input('up',id,-1,0,0,e.timeStamp)
 },true)
 window.onkeydown=window.onkeyup=e=>{
+ if(deploying)return
  if(e.code==='Escape'){
   if(e.type!=='keydown'||e.repeat)return
-  if(mode==='home'&&$('#home').inert&&ready)return home()
+  if(mode==='home'&&$('#home').inert&&!loadFailed)return home()
   return pause()
  }
  if(mode==='entry'&&!paused&&entry>=entryTime&&e.code==='Space'&&e.target?.tagName!=='BUTTON'){
@@ -539,34 +602,58 @@ $('#endSound').onclick=()=>{if(mode==='done'){toggle();if(sound)fx('triumph')}}
 $('#continue').onclick=continueRun
 window.addEventListener('pageshow',refreshCamp)
 window.addEventListener('storage',e=>{
- if(e.key===clearKey&&e.newValue==='yes'){cleared=true;heading()}
  if(e.key===checkpointKey||e.key===randomKey||e.key===null)refreshCamp()
 })
 $('#settings').onclick=settings
-$('#random').onclick=()=>{if(cleared)start(null,true)}
+$('#random').onclick=()=>start(null,true)
 $('#start').onclick=()=>start(null,false);$('#pause').onclick=pause
 $('.sound').onclick=toggle;setupLanguage(translate)
 $('#how').onclick=help
-field.addEventListener('webglcontextlost',e=>{e.preventDefault();if(mode==='done'||mode==='entry'&&entry>=entryTime)return;pause();dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])})
-field.addEventListener('webglcontextrestored',()=>{resize();paint();if(paused)pausePanel()})
+function loadingError(){
+ loadFailed=true;ready=false;heading()
+ dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])
+}
+field.addEventListener('webglcontextlost',e=>{
+ e.preventDefault()
+ if(mode==='done'||mode==='entry'&&entry>=entryTime)return
+ pause()
+ if(mode==='home')loadingError()
+ else dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])
+})
+// Let the renderer rebuild its state before touching the restored context.
+field.addEventListener('webglcontextrestored',()=>requestAnimationFrame(()=>{
+ if(!ready||loadFailed||graphicsLost())return
+ resize()
+ if(paused){paint();pausePanel()}
+}))
 resize();home()
 try{
+ // Count completed setup steps, never advance on elapsed time alone.
+ progress.value=1
  const audioReady=fx('prepare')
  const orderFont=document.fonts?.load('30px YujiOrder').catch(()=>{})
  for(let i of [2,4]){let img=new Image();img.src=i===2?'./assets/images/soil.webp':'./assets/images/battlefield.webp';imgs[i]=img}
  await Promise.all([imgs[2].decode(),imgs[4].decode()])
+ progress.value=2
+ // Let the decoded artwork and gauge paint before building the 3D scene.
+ const tick=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+ await tick();await tick()
  // Queue the real shader and buffer variants under the title, then wait for
  // the GPU to finish. Two animation callbacks alone do not mean uploads finished.
  field.hidden=false
  stage=theater(field,imgs);low=stage.economy;resize()
- $('#start').textContent=lang.loading
+ progress.value=3
+ await tick()
  const line=runner()
  // Build the warning mesh, volley and arrow trails on an isolated runner.
  // Nothing from this instance can advance the game or trigger sound/input.
  const volley=runner()
  for(let i=0;i<2/dt&&!volley.focus?.released;i++)step(volley)
+ progress.value=4
+ await tick()
  const viewport=[w,h]
  async function prime(){
+  stage.draw(0,line,null)
   stage.draw(volley.time,volley,null)
   // Both the moving ranks and the stationary bowmen have distinct passes.
   stage.draw(6.23,line,null,'play',true)
@@ -576,43 +663,83 @@ try{
   stage.draw(0,line,null,'play',true)
   await stage.prepared()
  }
- await prime()
+ await withLabels(prime)
+ progress.value=5
  if(!low&&stage.gpu){
   // Measure sustained draw cost after upload and compilation. Some WebKit
   // devices mask the adapter name. Avoid the first in-battle material swap.
-  const elapsed=[]
+  // The GPU fence is sampled once per animation frame, so its elapsed
+  // time can move by one frame on identical hardware. Also measure the
+  // synchronous part: if it alone exceeds a 60 Hz frame on two draws,
+  // select the prewarmed lightweight path before enabling input.
+  const elapsed=[],submit=[]
   for(let i=0;i<3;i++){
    const begin=performance.now()
    stage.draw(0,line,null,'play',true)
+   submit.push(performance.now()-begin)
    await stage.prepared()
    elapsed.push(performance.now()-begin)
   }
-  if(elapsed.sort((a,b)=>a-b)[1]>40){
+  if(elapsed.sort((a,b)=>a-b)[1]>40||submit.sort((a,b)=>a-b)[1]>1000/60){
    low=true
    resize()
    await prime()
   }
  }
+ progress.value=6
  if(stage.prepareRigs){
+  // A runtime downshift must not compile a second family of programs in
+  // the middle of an attack. Prepare both sets before enabling input.
+  if(!low){
+   low=true
+   resize()
+   stage.draw(volley.time,volley,null)
+   stage.draw(4.67,line,null,'play',true)
+   stage.prepareRigs(line)
+   await stage.prepared()
+   low=false
+   resize()
+  }
   stage.prepareRigs(line)
   await stage.prepared()
+  // A saved start skips the opening. Prime its terrain, material uploads
+  // and actors without stepping the saved game, playing sound or scoring.
+  for(const saved of [camp.resume(),randomCamp.resume()])if(saved){
+   await stage.relocate(saved.d)
+   stage.draw(saved.time,saved,null)
+   await stage.prepared()
+  }
+  await stage.relocate(0)
   stage.draw(0,line,null,'play',true)
   await stage.prepared()
  }
+ progress.value=7
  if(low&&stage.gpu){
   // Software rasterizers can finish uploads before the first composited
   // frames settle. Exercise the actual low-cost path, bounded on slow phones.
-  let consecutive=0
+  let consecutive=0,overBudget=0
   for(let pass=0;pass<6&&consecutive<3;pass++){
    const before=performance.now()
    stage.draw(0,line,null,'play',true)
    await stage.prepared()
-   consecutive=performance.now()-before<55?consecutive+1:0
+   const cost=performance.now()-before
+   if(cost>55)overBudget++
+   consecutive=cost<55?consecutive+1:0
+  }
+  if(overBudget>=4){
+   limited=true
+   resize()
+   stage.draw(0,line,null,'play',true)
+   await stage.prepared()
   }
  }
  backdropReady=viewport[0]===w&&viewport[1]===h
  // Never keep a slow or offline connection on the title indefinitely.
  if(audioReady)await Promise.race([Promise.all([audioReady,orderFont]),new Promise(resolve=>setTimeout(resolve,750))])
- ready=true;$('#start').disabled=false;heading()
+ if(loadFailed||graphicsLost())throw Error('WebGL unavailable')
+ progress.value=progress.max
+ await tick()
+ if(loadFailed)throw Error('Preparation interrupted')
+ ready=true;heading()
  requestAnimationFrame(loop)
-}catch(err){console.error(err);dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])}
+}catch(err){console.error(err);loadingError()}

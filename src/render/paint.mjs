@@ -1,17 +1,17 @@
 import {activeRange} from './upload.mjs'
-import {attackRanges} from './ranges.mjs?v=sortie1'
-import {barrage} from './barrage.mjs?v=sortie1'
+import {attackRanges} from './ranges.mjs?v=field3'
+import {barrage} from './barrage.mjs?v=field3'
 import {volley,laneAt} from '../core/front.mjs'
-import {fieldMaterials,lacquer} from './lighting.mjs?v=walk1'
-import {mobilize,openingLength,charge} from './opening.mjs?v=sortie1'
+import {fieldMaterials,lacquer} from './lighting.mjs?v=field3'
+import {mobilize,openingLength,charge} from './opening.mjs?v=field3'
 import * as T from '../../vendor/three/three.mjs'
 import {farmer} from '../models/farmer.mjs'
-import {warrior} from '../models/warrior.mjs?v=v142a'
+import {warrior,batchBody} from '../models/warrior.mjs?v=field3'
 import {horse} from '../models/horse.mjs'
 import {katana} from '../models/hands.mjs'
 import {sockets,fieldBlade} from '../models/sword.mjs'
-import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=sortie1'
-import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=sortie1'
+import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=field3'
+import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=field3'
 
 const {PI,sin,cos,abs,hypot}=Math
 const vector=([x,y,d])=>V(x,y,-d)
@@ -124,6 +124,17 @@ export function battalion(scene){
   const width=ordinaryMarch?2:1
   geo.setAttribute('phaseMix',new T.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count*width),width).setUsage(T.DynamicDrawUsage))
  }
+ // One conservative local envelope covers both interpolated poses, the
+ // ready stance and the maximum curved stride displacement. Test it after
+ // the actor's final rotation, just before writing an instance.
+ const bounds=lib.map(({geometry:g})=>{
+  const a=g.attributes,box=new T.Box3(),scratch=new T.Box3()
+  for(const attr of [a.position,a.nextPosition,a.readyPosition]){
+   if(attr)box.union(scratch.setFromBufferAttribute(attr))
+  }
+  return box.expandByScalar(a.curvePosition ? .041 : .001)
+ })
+ const box=new T.Box3()
  midpoints.length=0
  const dummy=new T.Object3D()
  return {
@@ -134,13 +145,13 @@ export function battalion(scene){
    dummy.matrix.makeTranslation(0,0,-1)
    for(const o of lib){o.visible=true;o.count=1;o.setMatrixAt(0,dummy.matrix);activeRange(o.instanceMatrix,1)}
   },
-  use(a,displayPhase=a.phase){
+  use(a,displayPhase=a.phase,frustum){
    const type=a.weapon==='spear'?(a.peasant?2:1):0
    const ready=a.charge>.3&&!(a.advance>.08)
    const phase=displayPhase*cycle/(2*PI),frame=Math.floor(phase)
    const pose=a.archer?bow:ready?wait+type:
     (a.charge>.3?march:0)+type*cycle+((frame%cycle+cycle)%cycle)
-   const b=lib[a.team*perSide+pose]
+   const index=a.team*perSide+pose,b=lib[index]
    if(b.count>=b.instanceMatrix.count)return
    dummy.position.set(a.x,earth(a.x,a.d),-a.d)
    const enteringWalk=b.material===entering
@@ -148,6 +159,7 @@ export function battalion(scene){
    const stride=u*u*(3-2*u)
    dummy.rotation.y=a.yaw+((ready?1:enteringWalk?1-stride:0)*.019*sin(a.phase*.24))
    dummy.updateMatrix()
+   if(frustum&&!frustum.intersectsBox(box.copy(bounds[index]).applyMatrix4(dummy.matrix)))return
    if(enteringWalk)b.geometry.attributes.phaseMix.setXY(b.count,phase-frame,stride)
    else if(pose<=bow)b.geometry.attributes.phaseMix.setX(b.count,pose===bow?clamp(a.strike||0):phase-frame)
    b.setMatrixAt(b.count++,dummy.matrix)
@@ -201,6 +213,7 @@ export function theater(canvas,imgs){
    pad(footWorld.x,-footWorld.z,width,length)
   }
  }
+ let ridersBatched=false
  const hero=farmer();front.add(hero);shadows(hero)
  const opening=mobilize(front,hero)
  groupTimber(front)
@@ -219,12 +232,23 @@ export function theater(canvas,imgs){
   quality.push(fieldMaterials(actor))
   return {actor,side,x,d}
  })
- const fighters=new Map()
+ const fighters=new Map(),viewVolume=new T.Frustum(),projection=new T.Matrix4()
+ let batch=false
  function next(team,peasant,detail){
   let key=team+':'+!!peasant+':'+detail
   if(!fighters.has(key))fighters.set(key,[])
   let pool=fighters.get(key),o=pool.find(o=>!o.visible)
-  if(!o){o=warrior({team,peasant,detail});pool.push(o);front.add(o);const q=fieldMaterials(o);quality.push(q);q(lo)}
+  if(!o){
+   o=warrior({team,peasant,detail})
+   pool.push(o);front.add(o)
+   const q=detail?null:fieldMaterials(o)
+   if(q)quality.push(q)
+   if(batch){
+    q?.(true)
+    batchBody(o,viewVolume)
+   }
+   q?.(lo)
+  }
   o.visible=true;return o
  }
  const silver=new T.MeshStandardMaterial({color:0xf0f7fe,metalness:.19,roughness:.18,emissive:0x494546})
@@ -238,30 +262,55 @@ export function theater(canvas,imgs){
  crossLance.children[1].material=silver.clone()
  const rearSword=katana(economy);rearSword.name='追手の刀';front.add(rearSword)
  front.add(crossSword,crossLance)
+ // The low-poly sword uses the same grip, reach and glint. Share its
+ // immutable buffers for both attackers and the pursuer.
+ const fullBlade=sword.children.map(o=>o.geometry)
+ const smallBlade=economy?fullBlade:katana(true).children.map(o=>o.geometry)
+ function bladeQuality(small){
+  const geometry=small?smallBlade:fullBlade
+  for(const weapon of [sword,crossSword,rearSword]){
+   for(let i=0;i<geometry.length;i++)weapon.children[i].geometry=geometry[i]
+  }
+ }
  const range=attackRanges(front)
  const blast=mesh(front,new T.SphereGeometry(.206,14,9),new T.MeshStandardMaterial({color:0x302e30}))
 
  const plume=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),new T.MeshLambertMaterial({color:0xb8946c,transparent:true,opacity:.27,depthWrite:false}),75)
  plume.frustumCulled=false;front.add(plume)
+ const groundBounds=new T.Sphere(V(),Math.SQRT1_2),smokeBounds=new T.Sphere(V(),1)
+ const bounds=new T.Sphere(),transform=new T.Matrix4()
+ function clipInstances(mesh,frustum,local){
+  let n=0
+  const data=mesh.instanceMatrix.array
+  for(let i=0;i<mesh.count;i++){
+   transform.fromArray(data,i*16)
+   if(!frustum.intersectsSphere(bounds.copy(local).applyMatrix4(transform)))continue
+   if(n!==i)data.copyWithin(n*16,i*16,i*16+16)
+   n++
+  }
+  mesh.count=n
+ }
  function dust(x,y,z,s){
   if(plume.count>=75)return
   dmy.position.set(x,y,z);dmy.scale.set(s,s*.7,s*.9);dmy.updateMatrix();plume.setMatrixAt(plume.count++,dmy.matrix)
  }
  const gentle=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
- let W=0,H=0,lo=false
- function resize(w,h,low=false){
-  W=w;H=h;lo=low
+ let W=0,H=0,lo=false,limited=false
+ function resize(w,h,low=false,tight=false){
+  W=w;H=h;lo=low;limited=lo&&tight
+  bladeQuality(limited)
   // Some WebKit builds mask the adapter. The measured low setting
   // must select the same pixel and rig budget as a known slow adapter.
-  const scale=Math.min(low?1:1.56,Math.max(1,devicePixelRatio),(low?584:1380)/Math.max(w,h))
-  gpu.setSize(Math.round(w*scale),Math.round(h*scale),false)
+  const scale=Math.min(low?1:1.56,Math.max(1,devicePixelRatio),(limited?480:low?584:1380)/Math.max(w,h))
+  const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale))
+  if(canvas.width!==width||canvas.height!==height)gpu.setSize(width,height,false)
   cam.aspect=w/h;cam.fov=w<h?67:53;cam.updateProjectionMatrix()
   gpu.shadowMap.enabled=!low;for(let q of quality)q(low);for(let m of earthMeshes)m.material=low?m.userData.fast:m.userData.lit
  }
  // A bounded set of sort keys and payloads survives between frames.
  const sceneUnits=[],sorted=[],slots=[]
  const compare=(a,b)=>a.dis-b.dis
- function battle(r,time,start,poseFraction=0){
+ function battle(r,time,start,poseFraction=0,play=true){
   const remainder=!start&&Number.isFinite(poseFraction)?clamp(poseFraction,0,dt):0
   let {x,d,heading:q}=r,t=r.time,y=earth(x,d)
   const bank=clamp(q*.62,-.5,.5),sx=sin(bank),sz=cos(bank)
@@ -369,8 +418,10 @@ export function theater(canvas,imgs){
   front.fog.density=start?.022+.01*clamp((time-4)/3):.029+.006*(.5+.5*sin(d*.017))
   const ember=laneAt(d)===5||laneAt(d)===7
   front.fog.color.setHex(ember?0xcea17c:0xe3bd98)
-  light(start?0:x+sx*3,start?13:d+sz*3,cam)
+  light(start?0:x+sx*3,start?13:d+sz*3,cam,lo&&play&&!start&&!death&&r.entry==null)
   cam.updateMatrixWorld()
+  if(lo)viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+  const crowdView=lo&&play?viewVolume:null
   const m=cam.matrixWorldInverse.elements,fovY=1/cam.projectionMatrix.elements[5],fovX=fovY*cam.aspect
   function inView(X,D,radius=1.25){
    const side=m[0]*X-m[8]*D+m[4]+m[12],depth=-m[2]*X+m[10]*D-m[6]-m[14]
@@ -404,7 +455,10 @@ export function theater(canvas,imgs){
    pad(X,D,1.39+sin(turn),2.18-.85*sin(turn));soles(captain,.43,.54)
   }
   sorted.length=0
-  const reach=start?39:lo?25:43
+  // Only shorten the distant background under sustained load. All live
+  // attacks (including the second blade) are inside 15m. Keep their rigs
+  // independent of the background budget.
+  const reach=start?39:limited?17:lo?25:43
   for(const a of start?sceneUnits:r.units){
    const dx=a.x-x,dz=a.d-d
    if(dz<=-6||dz>reach||abs(dx)>=14+Math.max(0,dz)*.78)continue
@@ -413,6 +467,8 @@ export function theater(canvas,imgs){
    const slot=slots[sorted.length]??={unit:null,dis:0}
    slot.unit=a;slot.dis=Math.sqrt(dist2);sorted.push(slot)
   }
+  // Empty sort slots must not pin departed squads or a previous defeat.
+  for(let i=sorted.length;i<slots.length;i++)slots[i].unit=null
   sorted.sort(compare)
   let n=0
   for(let {unit:a,dis} of sorted){
@@ -431,11 +487,11 @@ export function theater(canvas,imgs){
    // Group those poses while the camera is still well above both armies.
    if(lo&&start&&W<H&&!a.edge){
     const cameraRange=hypot(a.x-cam.position.x,cam.position.y-1,a.d+cam.position.z)
-    if(cameraRange>8.2){crowd.use(a);continue}
+    if(cameraRange>8.2){crowd.use(a,a.phase,crowdView);continue}
    }
-   if(a.archer&&dis>(lo?5.2:7.4)){crowd.use(a);continue}
-   if(!a.finisher&&!a.archer&&(dis>15||!a.edge&&(dis>(lo?6:10.3)||n>=(lo?3:10)))){crowd.use(a,walkingPhase(a,r,remainder));continue}
-   const swordAttack=a.finisher||a.edge&&dis<(lo?3.8:5.7)
+   if(a.archer&&dis>(limited?4:lo?5.2:7.4)){crowd.use(a,a.phase,crowdView);continue}
+   if(!a.finisher&&!a.archer&&(dis>15||!a.edge&&(dis>(limited?4.5:lo?6:10.3)||n>=(limited?2:lo?3:10)))){crowd.use(a,walkingPhase(a,r,remainder),crowdView);continue}
+   const swordAttack=a.finisher||a.edge&&dis<(limited?2.8:lo?3.8:5.7)
    let o=next(a.team,a.peasant,swordAttack?2:!a.archer&&dis<(lo?5.15:7.8)?1:0);n++
    o.position.set(a.x,earth(a.x,a.d),-a.d);o.rotation.y=a.yaw
    if(a.edge){
@@ -480,12 +536,12 @@ export function theater(canvas,imgs){
    for(let j=0;j<7;j++)dust(h.x-j*.19*Math.sign(h.yaw),.12+mount.position.y+keyed(j)*.09,-h.d+.1*sin(j),.08+.025*j)
   }
   blast.visible=false
-  rain(r,dust,start,lo?inView:null)
+  rain(r,dust,start,lo?inView:null,crowdView)
   for(let e of r.shots)if(e.arrows&&e.age<e.flight+1.17){
    for(let j=0;j<(volley(e.k)?6:3);j++){
     const a=e.arrows[Math.floor((j+.5)*e.arrows.length/(volley(e.k)?6:3))]
     const u={team:0,x:a.fromX+e.side*Math.max(0,e.age-.43)*1.6,d:a.fromD,yaw:Math.atan2(a.x-a.fromX,a.fromD-a.d),archer:true,phase:t*5,strike:e.age<0?0:clamp(e.age/.08)}
-    if(inView(u.x,u.d))crowd.use(u)
+    if(inView(u.x,u.d))crowd.use(u,u.phase,crowdView)
    }
   }
   crowd.flush()
@@ -512,14 +568,14 @@ export function theater(canvas,imgs){
     dust(X+age*2+.54*sin(z+i),earth(X,z)+age*(2+keyed(z)*3.4),-z+.51*cos(i),.22+.83*age)
    }
   }
-  activeRange(pads.instanceMatrix,pads.count);activeRange(plume.instanceMatrix,plume.count)
+
   return cam
  }
  // The battlefield has an identity root. Only update active subtrees,
  // especially while all 1 km of reserve props and the HQ are hidden.
  front.matrixWorldAutoUpdate=false
  function draw(t,r,b,view='play',start=false,guides=true,poseFraction=0){
-  let camera=battle(r,t,start,view==='play'?poseFraction:0),scene=front
+  let camera=battle(r,t,start,view==='play'?poseFraction:0,view==='play'),scene=front
   range(r,!start&&guides)
   if(view!=='play'){
    const side=view==='side'
@@ -531,13 +587,39 @@ export function theater(canvas,imgs){
   }
   camera.updateMatrixWorld()
   land.clip(camera,lo)
-  for(const child of scene.children)if(child.visible)child.updateMatrixWorld()
+  if(lo){
+   if(camera!==cam)viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+   // Instance batches bypass Three's normal mesh frustum tests. Reject
+   // only whole footprints and smoke puffs outside all six view planes.
+   clipInstances(pads,viewVolume,groundBounds)
+   clipInstances(plume,viewVolume,smokeBounds)
+  }
+  activeRange(pads.instanceMatrix,pads.count)
+  activeRange(plume.instanceMatrix,plume.count)
+  for(const child of scene.children)if(child.visible){
+   child.updateMatrixWorld()
+   child.selectBody?.(false,lo)
+  }
+  // Riders belong to the horse, so their joint matrices become current
+  // only after the parent has moved and posed.
+  if(mount.visible)sam.selectBody?.(false,lo)
+  if(captain.visible)outrider.selectBody?.(false,lo)
   gpu.render(scene,camera)
  }
  // Upload common rig/weapon families once on the final quality setting.
  // Share the actual pool, never attach these soldiers to the simulation.
  function prepareRigs(line){
+  // The low-cost pass is also prepared on fast devices before input.
+  if(lo&&!batch){
+   batch=true
+   for(const pool of fighters.values())for(const actor of pool)batchBody(actor,viewVolume)
+  }
+  if(lo&&!ridersBatched){
+   ridersBatched=true
+   for(const actor of [sam,outrider,...retinue.map(o=>o.actor)])batchBody(actor,viewVolume)
+  }
   const camera=battle(line,0,false)
+  activeRange(pads.instanceMatrix,pads.count);activeRange(plume.instanceMatrix,plume.count)
   flock({d:130,cp:125,time:0},false)
   for(const pool of fighters.values())for(const actor of pool)actor.visible=false
   for(const peasant of [false,true]){
@@ -558,13 +640,18 @@ export function theater(canvas,imgs){
   }
   // The two sides have independent blade materials. Submit both under
   // the title, including the second attacker's first metal highlight.
-  mount.visible=sword.visible=crossSword.visible=lance.visible=crossLance.visible=true
+  mount.visible=sword.visible=crossSword.visible=rearSword.visible=lance.visible=crossLance.visible=true
+  blast.visible=true
+  blast.position.set(0,.3,-1)
   mount.position.set(0,0,-2)
   mount.pose(0,0,0,0,earth)
   // Each streaming tile has its own cloth geometry. Upload it with the
   // rigs so the first turn past a banner cannot allocate its four buffers.
   const restore=[]
-  for(const {group} of land.flags){
+  // Include the instanced curtains and supports so the approach to the
+  // headquarters doesn't need a new textured shader or instance buffers.
+  for(const {actor,side} of retinue)actor.pose({time:0,step:0,weapon:side?'spear':'none'})
+  for(const group of [...scenery.groups,captain,...retinue.map(o=>o.actor),...land.flags.map(item=>item.group)]){
    const previous=group.visible
    group.visible=true
    restore.push(()=>{group.visible=previous})
@@ -574,11 +661,25 @@ export function theater(canvas,imgs){
     restore.push(()=>{o.frustumCulled=true})
    })
   }
-  for(const child of front.children)if(child.visible)child.updateMatrixWorld()
+  for(const child of front.children)if(child.visible){
+   child.updateMatrixWorld()
+   child.selectBody?.(true,lo)
+  }
+  sam.selectBody?.(true,lo)
+  outrider.selectBody?.(true,lo)
+  rain.prepare()
   crowd.prepare()
   gpu.setScissor(0,0,1,1)
   gpu.setScissorTest(true)
-  try{gpu.render(front,camera)}finally{
+  try{
+   gpu.render(front,camera)
+   if(lo&&smallBlade!==fullBlade){
+    // Upload both copies under the menu. No compilation on a downshift.
+    bladeQuality(!limited)
+    gpu.render(front,camera)
+   }
+  }finally{
+   bladeQuality(limited)
    gpu.setScissorTest(false)
    for(const undo of restore)undo()
   }
@@ -586,16 +687,18 @@ export function theater(canvas,imgs){
  async function prepared(){
   const tick=()=>new Promise(resolve=>requestAnimationFrame(resolve))
   const sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)
-  if(!sync){await tick();return}
+  if(!sync)throw Error('Unable to prepare graphics')
   gl.flush()
   try{
    // Poll without blocking the UI thread or the browser compositor.
-   let state=gl.TIMEOUT_EXPIRED
-   while(state===gl.TIMEOUT_EXPIRED&&!gl.isContextLost()){
+   let state=gl.TIMEOUT_EXPIRED,frames=0
+   while(state===gl.TIMEOUT_EXPIRED){
     await tick()
+    if(gl.isContextLost()||++frames>300)throw Error('Graphics preparation interrupted')
     state=gl.clientWaitSync(sync,0,0)
+    if(state===gl.WAIT_FAILED)throw Error('Graphics preparation failed')
    }
   }finally{gl.deleteSync(sync)}
  }
- return {resize,draw,gpu,economy,prepared,prepareRigs}
+ return {resize,draw,gpu,economy,prepared,prepareRigs,relocate:d=>land.relocate(d,lo)}
 }
