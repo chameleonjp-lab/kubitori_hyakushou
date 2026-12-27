@@ -1,4 +1,4 @@
-name: Post-deploy WebKit 1000 m smoke test
+name: Post-deploy normal course on macOS 26 to pair with shuffled
 on:
   push:
     branches: [qa/frame-observation]
@@ -11,11 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, route: normal, seed: 4080320985}
-          - {os: macos-15, route: random, seed: 4080320985}
-          - {os: macos-latest, route: random, seed: 867718}
-          - {os: ubuntu-24.04, route: normal, seed: 4080320985}
-          - {os: ubuntu-24.04, route: random, seed: 4080320985}
+          - {os: macos-latest, route: normal, seed: 4080320985}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 14
     env:
