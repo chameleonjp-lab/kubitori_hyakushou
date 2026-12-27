@@ -1,5 +1,5 @@
 import {activeRange} from './upload.mjs'
-import {fieldCulling} from './culling.mjs?v=field3'
+import {fieldCulling} from './culling.mjs?v=field6'
 import {plan,obstacle,laneAt,lowHeight,timber} from '../core/front.mjs'
 import {haze} from './lighting.mjs?v=field4'
 import * as T from '../../vendor/three/three.mjs'

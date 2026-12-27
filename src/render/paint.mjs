@@ -1,17 +1,17 @@
 import {activeRange} from './upload.mjs'
 import {attackRanges} from './ranges.mjs?v=field3'
-import {barrage} from './barrage.mjs?v=field4'
+import {barrage} from './barrage.mjs?v=field6'
 import {volley,laneAt} from '../core/front.mjs'
 import {fieldMaterials,lacquer} from './lighting.mjs?v=field4'
-import {mobilize,openingLength,charge} from './opening.mjs?v=field4'
+import {mobilize,openingLength,charge} from './opening.mjs?v=field6'
 import * as T from '../../vendor/three/three.mjs'
 import {farmer} from '../models/farmer.mjs'
-import {warrior,batchBody} from '../models/warrior.mjs?v=field4'
+import {warrior,batchBody} from '../models/warrior.mjs?v=field6'
 import {horse} from '../models/horse.mjs'
 import {katana} from '../models/hands.mjs'
 import {sockets,fieldBlade} from '../models/sword.mjs'
 import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=field3'
-import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=field4'
+import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=field6'
 
 const {PI,sin,cos,abs,hypot}=Math
 const vector=([x,y,d])=>V(x,y,-d)
@@ -321,7 +321,7 @@ export function theater(canvas,imgs){
    if(q)quality.push(q)
    if(batch){
     q?.(true)
-    batchBody(o,viewVolume,true)
+    batchBody(o,viewVolume,true,true)
    }
    q?.(lo)
   }
@@ -496,7 +496,7 @@ export function theater(canvas,imgs){
   front.fog.color.setHex(ember?0xcea17c:0xe3bd98)
   light(start?0:x+sx*3,start?13:d+sz*3,cam,lo&&play&&!start&&!death&&r.entry==null)
   cam.updateMatrixWorld()
-  if(lo)viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+  viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
   const crowdView=lo&&play?viewVolume:null
   const m=cam.matrixWorldInverse.elements,fovY=1/cam.projectionMatrix.elements[5],fovX=fovY*cam.aspect
   function inView(X,D,radius=1.25){
@@ -663,8 +663,8 @@ export function theater(canvas,imgs){
   }
   camera.updateMatrixWorld()
   land.clip(camera,lo)
+  if(camera!==cam)viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
   if(lo){
-   if(camera!==cam)viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
    // Instance batches bypass Three's normal mesh frustum tests. Reject
    // only whole footprints and smoke puffs outside all six view planes.
    clipInstances(pads,viewVolume,groundBounds)
@@ -691,11 +691,11 @@ export function theater(canvas,imgs){
   // The low-cost pass is also prepared on fast devices before input.
   if(lo&&!batch){
    batch=true
-   for(const pool of fighters.values())for(const actor of pool)batchBody(actor,viewVolume,true)
+   for(const pool of fighters.values())for(const actor of pool)batchBody(actor,viewVolume,true,true)
   }
   if(lo&&!ridersBatched){
    ridersBatched=true
-   for(const actor of [sam,outrider,...retinue.map(o=>o.actor)])batchBody(actor,viewVolume,true)
+   for(const actor of [sam,outrider,...retinue.map(o=>o.actor)])batchBody(actor,viewVolume,true,true)
   }
   const camera=battle(line,0,false)
   activeRange(pads.instanceMatrix,pads.count);activeRange(plume.instanceMatrix,plume.count)
@@ -704,14 +704,19 @@ export function theater(canvas,imgs){
   for(const peasant of [false,true]){
    // The opening camera may cull the allied front row on a narrow
    // screen. Bake both teams' lightweight clothing before the first charge.
-   const ally=next(1,peasant,0)
-   ally.position.set(0,0,-1)
-   ally.pose({time:0,weapon:peasant?'spear':'katana'})
+   for(const detail of [0,1]){
+    const count=detail===0?1:lo||peasant?2:3
+    for(let i=0;i<count;i++){
+     const ally=next(1,peasant,detail)
+     ally.position.set(0,0,-1)
+     ally.pose({time:0,weapon:peasant?'spear':'katana'})
+    }
+   }
    for(const detail of [0,1,2]){
-    // A close attack can share the edge of the frame with four
-    // middle-distance swordsmen. Keep each reservation live until the
-    // scissored pass or next() will hand out the same slot twice.
-    const reserve=detail===2?2:detail===1&&!peasant?5:4
+    // At 240 m the shuffled route can bring a fifth peasant into view.
+    // Keep these slots live until the scissored pass. These are warm
+    // reservations for each camera budget, never visibility limits.
+    const reserve=detail===2?2:detail===1?(lo?5:10):(lo?4:peasant?6:5)
     for(let i=0;i<reserve;i++){
      const actor=next(0,peasant,detail)
      actor.position.set(0,0,-1)
@@ -752,7 +757,7 @@ export function theater(canvas,imgs){
   })
   // Each clipped actor owns an index buffer. Include the last reserve
   // even if that slot has never been on camera before the title.
-  if(lo)for(const pool of fighters.values())for(const actor of pool){
+  for(const pool of fighters.values())for(const actor of pool){
    if(actor.visible||!actor.selectBody)continue
    actor.visible=true
    restore.push(()=>{actor.visible=false})

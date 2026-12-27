@@ -3,7 +3,7 @@ import {activeRange} from './upload.mjs'
 // The two lines fire across the same ground as the chase. A clock local to
 // the opening ends exactly at the first simulation pose of the skirmish.
 import * as T from '../../vendor/three/three.mjs'
-import {V,mesh,banner,gun,tent} from './land.mjs?v=field4'
+import {V,mesh,banner,gun,tent} from './land.mjs?v=field6'
 import {earth,keyed,clamp,mix} from '../core/sim.mjs?v=field3'
 const {sin,cos,atan2,PI,abs,hypot}=Math,up=V(0,1,0)
 const smooth=x=>clamp(x)**2*(3-2*clamp(x))

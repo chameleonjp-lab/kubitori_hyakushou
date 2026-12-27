@@ -1,7 +1,7 @@
 import {lang,japanese,count as times} from '../i18n/index.mjs'
 // One session, one opening. Only store aggregates in memory, never sampled
 // positions or user input. The UI is built while the game is already paused.
-import {description} from '../render/opening.mjs?v=field4'
+import {description} from '../render/opening.mjs?v=field6'
 export function openingRecord(){
  let count=0,ms=0,max=0,long=0,stage='',firstN=0,firstMax=0
  return {
