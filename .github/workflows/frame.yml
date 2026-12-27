@@ -1,61 +1,66 @@
-name: Verify existing load mode only, 3x pixels and unchanged pause conditions
+name: Verify field7 from the live site in WebKit at 3x
 on:
   push:
     branches: [qa/frame-observation]
 permissions:
   contents: read
 jobs:
-  run:
-    name: HUD ${{ matrix.os }} ${{ matrix.route }}
+  live:
+    name: Published ${{ matrix.os }} ${{ matrix.route }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, route: normal, seed: 4080320985}
-          - {os: macos-15, route: random, seed: 4080320985}
-          - {os: macos-latest, route: random, seed: 867718}
+          - {os: macos-15, route: both, seed: 4080320985}
+          - {os: macos-latest, route: both, seed: 867718}
           - {os: ubuntu-24.04, route: normal, seed: 4080320985}
           - {os: ubuntu-24.04, route: random, seed: 4080320985}
-          - {os: ubuntu-24.04, route: checks}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 18
+    timeout-minutes: 14
     env:
       LP_NUM_THREADS: '2'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          fetch-depth: 24
           persist-credentials: false
-      - name: Prepare both immutable versions in local folders
+      - name: Prepare WebKit
         run: |
-          mkdir "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
-          git fetch --no-tags --depth=1 origin 72f60a28829ccaff13dd8756be54c2a186e24c9a
-          git archive 72f60a28829ccaff13dd8756be54c2a186e24c9a | tar -x -C "$RUNNER_TEMP/before"
-          git archive HEAD | tar -x -C "$RUNNER_TEMP/after"
-          cp tools/phone.cjs "$RUNNER_TEMP/before/tools/"
+          mkdir "$RUNNER_TEMP/release"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/release"
           cd "$RUNNER_TEMP"
-          npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1 pngjs@7.0.0
+          npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1
           if [ "$RUNNER_OS" = Linux ]; then
             node_modules/.bin/playwright install --with-deps webkit
           else
             node_modules/.bin/playwright install webkit
           fi
           echo "WEBKIT_EXECUTABLE_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
-      - name: Play the candidate with one browser at 3x pixel density
-        if: matrix.route != 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/phone.cjs "${{ matrix.seed }}" "${{ matrix.route }}"
-      - name: Test models, gameplay, wrong choices, camps, audio and layout
-        if: matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && npm test
-      - name: Check the two resume menus
-        if: matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-sortie.cjs
-      - name: Check 15 languages, preview symbols, input and pauses
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-previews.cjs
-      - name: Check loading, recovery and controls
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-preparation.cjs
-      - name: Check results and sharing in normal and random
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-results.cjs
+      - name: Require the production entry and all versioned changes
+        run: |
+          cd "$RUNNER_TEMP/release"
+          python3 -B - <<'PY'
+          from pathlib import Path
+          from urllib.request import urlopen
+          import time
+          base='https://chameleonjp.com/kubitori_hyakushou/'
+          files=['index.html','src/app.mjs','styles/style.css']
+          for f in files:
+              url=base+('' if f=='index.html' else f+'?v=field7')
+              expected=Path(f).read_bytes()
+              for i in range(30):
+                  try:
+                      with urlopen(url,timeout=10) as response:
+                          if response.geturl()==url and response.read(len(expected)+1)==expected:
+                              print('matched',f,flush=True)
+                              break
+                  except OSError:
+                      pass
+                  time.sleep(10)
+              else:
+                  raise RuntimeError('Unverified production path '+f)
+          PY
+      - name: Play the production page without writing scores or starts
+        run: cd "$RUNNER_TEMP/release" && node tools/live.cjs "${{ matrix.seed }}" "${{ matrix.route }}"
+      - name: Check touch, settings, four viewports, 15 languages and both resumes on production
+        if: matrix.route == 'normal' && runner.os == 'Linux'
+        run: cd "$RUNNER_TEMP/release" && node tools/live-menu.cjs live
