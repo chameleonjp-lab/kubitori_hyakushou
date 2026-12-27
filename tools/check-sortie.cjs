@@ -20,6 +20,14 @@ async function test(browser){
   return route.fulfill({path:file,...file.endsWith('.mjs')?{contentType:'text/javascript'}:{}})
  })
  const tap=name=>page.getByRole('button',{name,exact:true}).tap({timeout:5000})
+ // Software rendering may already have opened the safety pause.
+ async function pauseMenu(){
+  if(await page.isHidden('#overlay')){
+   try{await page.locator('#pause').tap({timeout:2000})}
+   catch(err){if(!await page.getByText('自動停止の記録',{exact:true}).isVisible())throw err}
+  }
+  await page.getByRole('button',{name:'再開',exact:true}).waitFor({timeout:3000})
+ }
  async function ready(){
   await page.goto(url)
   await page.waitForSelector('#start:enabled',{timeout:60000})
@@ -35,7 +43,7 @@ async function test(browser){
  await page.waitForSelector('#game.opening canvas:visible')
  await page.waitForSelector('#controls:visible')
  assert(await page.isHidden('#nextGuide'))
- await page.locator('#pause').tap()
+ await pauseMenu()
  assert(!/次の攻撃/.test(await page.innerText('#options')))
  await tap('攻撃範囲を表示')
  await tap('攻撃範囲を隠す')
@@ -67,22 +75,29 @@ async function test(browser){
  await page.locator('#continue').tap()
  await tap('通常')
  await page.waitForSelector('#nextGuide:visible',{timeout:5000})
- await page.locator('#pause').tap()
+ await pauseMenu()
  assert.match(await page.innerText('#options'),/攻撃範囲を表示/)
  await tap('表題へ')
  await page.locator('#continue').tap()
  await tap('ランダム')
  await page.waitForSelector('#controls:visible')
  assert(await page.isHidden('#nextGuide'))
- await page.locator('#pause').tap()
+ await pauseMenu()
  assert(!/次の攻撃/.test(await page.innerText('#options')))
  await tap('攻撃範囲を表示')
  assert.equal(await page.evaluate(()=>localStorage.getItem('sekigahara/guides')),'on')
  await tap('再開')
- await page.waitForSelector('#game.failed #options .continue',{timeout:15000})
+ // Resume only an identified safety stop while waiting for defeat.
+ for(let n=0;n<12;n++){
+  await page.waitForSelector('#game.failed #options .continue, #overlay:not([hidden]) #options button',{timeout:15000})
+  if(await page.isVisible('#game.failed #options .continue'))break
+  assert.match(await page.innerText('#options'),/自動停止の記録/)
+  await tap('再開')
+ }
+ assert(await page.isVisible('#game.failed #options .continue'))
  assert.match(await page.innerText('.campNote'),/ランダム/)
  await page.locator('#options .continue').tap()
- await page.locator('#pause').tap()
+ await pauseMenu()
  await tap('攻撃範囲を隠す')
  await tap('表題へ')
  await page.locator('#settings').tap()
