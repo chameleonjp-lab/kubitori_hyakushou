@@ -10,6 +10,7 @@ window.check=async()=>{
  let calls=0,guided
  stage.draw=(...args)=>{calls++;guided=args[5];return originalDraw(...args)}
  const requireOK=(value,label)=>{if(!value)throw Error(label)}
+ requireOK(milestone.hidden&&!milestone.childElementCount,'preparation cleanup')
  const pick=$('#locale select')
  for(const option of pick.options){
    pick.value=option.value;pick.dispatchEvent(new Event('change'));settings()
@@ -27,6 +28,14 @@ window.check=async()=>{
    home()
  }
  pick.value='ja';pick.dispatchEvent(new Event('change'))
+ for(let n=5;n<=65;n+=5){
+  showMark(n)
+  const art=milestone.querySelector('svg')
+  requireOK(art&&art.querySelector('title').textContent===lang.praise[n/5-1],'praise '+n)
+  requireOK(document.querySelectorAll('#inkGold').length===1,'unique mark')
+  requireOK(!art.querySelector('[style*="animation-delay"]'),'animation reset')
+  dismissMark()
+ }
  localStorage.setItem(typesKey,'-10')
  requireOK(readKinds()===0,'malformed')
  localStorage.setItem(typesKey,'65536')
