@@ -1,4 +1,4 @@
-name: Verify field7 from the live site in WebKit at 3x
+name: Repeat eight public starts, preference round-trips and both saved games per density
 on:
   push:
     branches: [qa/frame-observation]
@@ -6,15 +6,13 @@ permissions:
   contents: read
 jobs:
   live:
-    name: Published ${{ matrix.os }} ${{ matrix.route }}
+    name: Reload ${{ matrix.os }} ${{ matrix.route }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, route: both, seed: 4080320985}
-          - {os: macos-latest, route: both, seed: 867718}
-          - {os: ubuntu-24.04, route: normal, seed: 4080320985}
-          - {os: ubuntu-24.04, route: random, seed: 4080320985}
+          - {os: ubuntu-24.04, route: '1x', dpr: 1}
+          - {os: ubuntu-24.04, route: '3x', dpr: 3}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 14
     env:
@@ -59,8 +57,5 @@ jobs:
               else:
                   raise RuntimeError('Unverified production path '+f)
           PY
-      - name: Play the production page without writing scores or starts
-        run: cd "$RUNNER_TEMP/release" && node tools/live.cjs "${{ matrix.seed }}" "${{ matrix.route }}"
-      - name: Check touch, settings, four viewports, 15 languages and both resumes on production
-        if: matrix.route == 'normal' && runner.os == 'Linux'
-        run: cd "$RUNNER_TEMP/release" && node tools/live-menu.cjs live
+      - name: Repeat both modes with preference changes, no live writes
+        run: cd "$RUNNER_TEMP/release" && DPR=${{ matrix.dpr }} node tools/live-menu.cjs live

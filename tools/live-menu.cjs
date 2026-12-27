@@ -70,7 +70,7 @@ const src=process.argv[2]||'live',tag=process.argv[3]||src
  await page.locator('#locale select').selectOption('ja')
  await sets('off')
  console.log('locale and home settings after reload OK')
- for(const id of ['random','start']){
+ for(const id of ['random','start','random','start','random','start','random','start']){
   await page.locator('#'+id).tap()
   await page.waitForSelector('#controls:visible',{timeout:70000})
   assert(await page.isHidden('#nextGuide'))
