@@ -25,16 +25,23 @@ export function lacquer(metal=false,facing=T.FrontSide){
   #ifdef POSE_BLEND
    attribute vec3 nextPosition;
    attribute vec3 nextNormal;
+   #ifdef SINGLE_POSES
+    uniform vec2 phases[JOINT_COUNT];
+   #endif
    #ifdef READY_PRESENTATION
     attribute vec3 readyPosition;
     attribute vec3 readyNormal;
-    attribute vec2 phaseMix;
+    #ifndef SINGLE_POSES
+     attribute vec2 phaseMix;
+    #endif
     #ifdef CURVE_PRESENTATION
      attribute vec3 curvePosition;
      attribute vec3 curveNormal;
     #endif
    #else
-    attribute float phaseMix;
+    #ifndef SINGLE_POSES
+     attribute float phaseMix;
+    #endif
    #endif
   #endif
   vec3 shadeFace(vec3 n,vec3 point,vec3 tint,float fog){
@@ -73,6 +80,9 @@ export function lacquer(metal=false,facing=T.FrontSide){
     #include <morphnormal_vertex>
     #ifdef POSE_BLEND
      #ifdef READY_PRESENTATION
+      #ifdef SINGLE_POSES
+       vec2 phaseMix=phases[int(joint)];
+      #endif
       transformed=mix(position,nextPosition,phaseMix.x);
       objectNormal=mix(normal,nextNormal,phaseMix.x);
       #ifdef CURVE_PRESENTATION
@@ -85,6 +95,9 @@ export function lacquer(metal=false,facing=T.FrontSide){
        objectNormal=mix(readyNormal,objectNormal,phaseMix.y);
       }
      #else
+      #ifdef SINGLE_POSES
+       float phaseMix=phases[int(joint)].x;
+      #endif
       transformed=mix(position,nextPosition,phaseMix);
       objectNormal=mix(normal,nextNormal,phaseMix);
      #endif

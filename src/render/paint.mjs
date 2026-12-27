@@ -1,17 +1,17 @@
 import {activeRange} from './upload.mjs'
 import {attackRanges} from './ranges.mjs?v=field3'
-import {barrage} from './barrage.mjs?v=field3'
+import {barrage} from './barrage.mjs?v=field4'
 import {volley,laneAt} from '../core/front.mjs'
-import {fieldMaterials,lacquer} from './lighting.mjs?v=field3'
-import {mobilize,openingLength,charge} from './opening.mjs?v=field3'
+import {fieldMaterials,lacquer} from './lighting.mjs?v=field4'
+import {mobilize,openingLength,charge} from './opening.mjs?v=field4'
 import * as T from '../../vendor/three/three.mjs'
 import {farmer} from '../models/farmer.mjs'
-import {warrior,batchBody} from '../models/warrior.mjs?v=field3'
+import {warrior,batchBody} from '../models/warrior.mjs?v=field4'
 import {horse} from '../models/horse.mjs'
 import {katana} from '../models/hands.mjs'
 import {sockets,fieldBlade} from '../models/sword.mjs'
 import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=field3'
-import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=field3'
+import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=field4'
 
 const {PI,sin,cos,abs,hypot}=Math
 const vector=([x,y,d])=>V(x,y,-d)
@@ -25,8 +25,77 @@ function shadeMap(){
  const tex=new T.DataTexture(data,n,n);tex.needsUpdate=true;tex.magFilter=T.LinearFilter
  return tex
 }
+// A pose with many soldiers uses the normal instanced path. On a narrow
+// screen most visible poses have just ONE soldier each. Draw those together
+// using the same vertices, signed curve bytes, phase weights and transforms.
+// Two banks per motion keep the uniform count within WebGL 2's minimum.
+function singles(scene,poses){
+ const geometry=new T.BufferGeometry(),transforms=[],mixes=[],slices=[]
+ const material=poses[0].material.clone()
+ material.defines.JOINT_COUNT=poses.length
+ material.defines.SINGLE_POSES=1
+ material.uniforms.joints={value:transforms}
+ material.uniforms.phases={value:mixes}
+ let vertices=0,indices=0
+ for(const {geometry:g} of poses){
+  vertices+=g.attributes.position.count
+  indices+=g.index.count
+ }
+ const joint=new T.Uint8BufferAttribute(new Uint8Array(vertices),1)
+ for(const [key,attr] of Object.entries(poses[0].geometry.attributes)){
+  if(key==='phaseMix')continue
+  const dst=new attr.array.constructor(vertices*attr.itemSize)
+  let at=0
+  for(const pose of poses){
+   const data=pose.geometry.attributes[key].array
+   dst.set(data,at);at+=data.length
+  }
+  geometry.setAttribute(key,new T.BufferAttribute(dst,attr.itemSize,attr.normalized))
+ }
+ const Index=vertices>=65535?Uint32Array:Uint16Array
+ geometry.setAttribute('joint',joint)
+ geometry.setIndex(new T.BufferAttribute(new Index(indices),1).setUsage(T.DynamicDrawUsage))
+ let vertex=0
+ for(const [i,pose] of poses.entries()){
+  const {attributes,index}=pose.geometry
+  const src=new Index(index.count)
+  for(let j=0;j<src.length;j++)src[j]=index.array[j]+vertex
+  slices.push(src)
+  joint.array.fill(i,vertex,vertex+attributes.position.count)
+  vertex+=attributes.position.count
+  transforms.push(new T.Matrix4())
+  mixes.push(new T.Vector2())
+ }
+ const mesh=new T.Mesh(geometry,material)
+ mesh.frustumCulled=mesh.visible=false
+ scene.add(mesh)
+ let mask=-1
+ return (prime=false)=>{
+  let visible=0
+  for(let i=0;i<poses.length;i++){
+   const pose=poses[i]
+   if(!prime&&pose.count!==1)continue
+   visible|=1<<i
+   if(!prime)pose.visible=false
+   transforms[i].fromArray(pose.instanceMatrix.array)
+   const mix=pose.geometry.attributes.phaseMix
+   mixes[i].set(mix.getX(0),mix.itemSize===2?mix.getY(0):0)
+  }
+  mesh.visible=visible!==0
+  if(!visible||visible===mask)return
+  mask=visible
+  let offset=0
+  for(let i=0;i<poses.length;i++)if(mask&(1<<i)){
+   geometry.index.array.set(slices[i],offset)
+   offset+=slices[i].length
+  }
+  geometry.setDrawRange(0,offset)
+  activeRange(geometry.index,offset)
+ }
+}
+
 // A shared pose library for distant regiments. Each instance has real depth and an independent phase.
-export function battalion(scene){
+export function battalion(scene,combine=false){
  const lib=[],midpoints=[]
  const sampleVector=new T.Vector3(),sampleNormal=new T.Matrix3()
  // Sample half a stride interval with the same rig and weapon.
@@ -134,6 +203,11 @@ export function battalion(scene){
   }
   return box.expandByScalar(a.curvePosition ? .041 : .001)
  })
+ const grouped=[]
+ if(combine)for(const material of [mat,entering]){
+  const poses=lib.filter(o=>o.material===material)
+  for(let i=0;i<poses.length;i+=25)grouped.push(singles(scene,poses.slice(i,i+25)))
+ }
  const box=new T.Box3()
  midpoints.length=0
  const dummy=new T.Object3D()
@@ -144,6 +218,7 @@ export function battalion(scene){
   prepare(){
    dummy.matrix.makeTranslation(0,0,-1)
    for(const o of lib){o.visible=true;o.count=1;o.setMatrixAt(0,dummy.matrix);activeRange(o.instanceMatrix,1)}
+   for(const draw of grouped)draw(true)
   },
   use(a,displayPhase=a.phase,frustum){
    const type=a.weapon==='spear'?(a.peasant?2:1):0
@@ -165,8 +240,9 @@ export function battalion(scene){
    b.setMatrixAt(b.count++,dummy.matrix)
   },
   flush(){
+   for(const o of lib)o.visible=!!o.count
+   for(const draw of grouped)draw()
    for(let o of lib){
-    o.visible=!!o.count
     if(!o.visible)continue
     activeRange(o.instanceMatrix,o.count)
     if(o.material===mat||o.material===entering)activeRange(o.geometry.attributes.phaseMix,o.count)
@@ -194,7 +270,7 @@ export function theater(canvas,imgs){
  const dirt=new T.Texture(imgs[2]),sky=new T.Texture(imgs[4]);dirt.colorSpace=sky.colorSpace=economy?T.NoColorSpace:T.SRGBColorSpace
  const light=skyLight(front,sky)
  const land=ground(front,dirt),flock=crows(front),scenery=landmarks(front),rain=barrage(front)
- const crowd=battalion(front)
+ const crowd=battalion(front,true)
  const shadowMat=new T.MeshBasicMaterial({map:shadeMap(),transparent:true,depthWrite:false})
  const plane=new T.PlaneGeometry(1,1);plane.rotateX(-PI/2)
  const pads=new T.InstancedMesh(plane,shadowMat,144);pads.frustumCulled=false;front.add(pads)
@@ -245,7 +321,7 @@ export function theater(canvas,imgs){
    if(q)quality.push(q)
    if(batch){
     q?.(true)
-    batchBody(o,viewVolume)
+    batchBody(o,viewVolume,true)
    }
    q?.(lo)
   }
@@ -605,6 +681,9 @@ export function theater(canvas,imgs){
   if(mount.visible)sam.selectBody?.(false,lo)
   if(captain.visible)outrider.selectBody?.(false,lo)
   gpu.render(scene,camera)
+  // Submit the completed low-power pass before the HUD updates. No fence
+  // or readback in play. Animation and input still use the browser clock.
+  if(lo&&!start&&view==='play')gl.flush()
  }
  // Upload common rig/weapon families once on the final quality setting.
  // Share the actual pool, never attach these soldiers to the simulation.
@@ -612,11 +691,11 @@ export function theater(canvas,imgs){
   // The low-cost pass is also prepared on fast devices before input.
   if(lo&&!batch){
    batch=true
-   for(const pool of fighters.values())for(const actor of pool)batchBody(actor,viewVolume)
+   for(const pool of fighters.values())for(const actor of pool)batchBody(actor,viewVolume,true)
   }
   if(lo&&!ridersBatched){
    ridersBatched=true
-   for(const actor of [sam,outrider,...retinue.map(o=>o.actor)])batchBody(actor,viewVolume)
+   for(const actor of [sam,outrider,...retinue.map(o=>o.actor)])batchBody(actor,viewVolume,true)
   }
   const camera=battle(line,0,false)
   activeRange(pads.instanceMatrix,pads.count);activeRange(plume.instanceMatrix,plume.count)
@@ -629,10 +708,12 @@ export function theater(canvas,imgs){
    ally.position.set(0,0,-1)
    ally.pose({time:0,weapon:peasant?'spear':'katana'})
    for(const detail of [0,1,2]){
-    const reserve=detail===2?2:4
+    // A close attack can share the edge of the frame with four
+    // middle-distance swordsmen. Keep each reservation live until the
+    // scissored pass or next() will hand out the same slot twice.
+    const reserve=detail===2?2:detail===1&&!peasant?5:4
     for(let i=0;i<reserve;i++){
      const actor=next(0,peasant,detail)
-     actor.visible=detail===2||i<3
      actor.position.set(0,0,-1)
      actor.pose({time:0,weapon:i===1?'katana':i===2?'bow':'spear'})
     }
@@ -660,6 +741,21 @@ export function theater(canvas,imgs){
     o.frustumCulled=false
     restore.push(()=>{o.frustumCulled=true})
    })
+  }
+  // Opening flags and the two gate flags are outside the streaming
+  // tiles. The title camera would otherwise miss their first uploads.
+  front.traverse(o=>{
+   if(o.userData.banner&&o.frustumCulled){
+    o.frustumCulled=false
+    restore.push(()=>{o.frustumCulled=true})
+   }
+  })
+  // Each clipped actor owns an index buffer. Include the last reserve
+  // even if that slot has never been on camera before the title.
+  if(lo)for(const pool of fighters.values())for(const actor of pool){
+   if(actor.visible||!actor.selectBody)continue
+   actor.visible=true
+   restore.push(()=>{actor.visible=false})
   }
   for(const child of front.children)if(child.visible){
    child.updateMatrixWorld()

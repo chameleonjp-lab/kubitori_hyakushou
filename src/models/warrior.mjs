@@ -1,5 +1,6 @@
 // Original articulated enemy models. All dimensions are metres, +Z is forward.
 // Shape builders append indexed surfaces to one buffer per moving part.
+import {activeRange} from '../render/upload.mjs'
 import {arc,sockets,fieldBlade} from './sword.mjs'
 import * as T from '../../vendor/three/three.mjs'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
@@ -113,7 +114,7 @@ function suit(parts){
  suits.set(key,geo)
  return geo
 }
-export function batchBody(actor,frustum){
+export function batchBody(actor,frustum,clipJoints=false){
  const parts=[]
  for(const child of actor.children){
   if(['katana','spear','bow'].includes(child.name))continue
@@ -129,7 +130,36 @@ export function batchBody(actor,frustum){
   vertexShader:source.vertexShader,fragmentShader:source.fragmentShader,
   uniforms:{...source.uniforms,joints:{value:parts.map(o=>o.parent.matrixWorld)}}
  })
- const body=new T.Mesh(suit(parts),material)
+ const shared=suit(parts),full=shared.index.array
+ // A soldier entering at the edge should not turn one draw into 20.
+ // Share all immutable vertex attributes. Only this actor's joint index
+ // list is private. Rewrite it when the conservative visibility mask changes.
+ let geometry=shared,mask=-1
+ const slices=[]
+ if(clipJoints&&frustum){
+  let offset=0
+  for(const part of parts){
+   const end=offset+part.geometry.index.count
+   slices.push(full.subarray(offset,end))
+   offset=end
+  }
+  geometry=new T.BufferGeometry()
+  for(const name in shared.attributes)geometry.setAttribute(name,shared.attributes[name])
+  geometry.setIndex(new T.BufferAttribute(full.slice(),1).setUsage(T.DynamicDrawUsage))
+ }
+ function select(maskNow){
+  if(maskNow===mask)return
+  mask=maskNow
+  const dest=geometry.index
+  let written=0
+  for(let i=0;i<slices.length;i++)if(mask&(1<<i)){
+   dest.array.set(slices[i],written)
+   written+=slices[i].length
+  }
+  geometry.setDrawRange(0,written)
+  activeRange(dest,written)
+ }
+ const body=new T.Mesh(geometry,material)
  // Geometry is in joint space. Use the actor selection in paint.mjs,
  // never a static bounding sphere around the local origins of all limbs.
  body.frustumCulled=false
@@ -150,6 +180,16 @@ export function batchBody(actor,frustum){
   if(!enabled){
    body.visible=false
    for(const mesh of parts)mesh.visible=true
+   return
+  }
+  if(clipJoints){
+   let next=0
+   for(let i=0;i<parts.length;i++){
+    if(prime||visible(parts[i]))next|=1<<i
+    parts[i].visible=prime
+   }
+   body.visible=next!==0
+   if(next)select(next)
    return
   }
   let count=0

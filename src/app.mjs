@@ -1,10 +1,10 @@
 import {newSeed} from './core/sortie.mjs'
-import {sortieText} from './i18n/sortie.mjs?v=field3'
+import {sortieText} from './i18n/sortie.mjs?v=field4'
 import {checkpoint,checkpointKey,randomKey,halfway} from './core/checkpoint.mjs?v=field3'
 import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
-import {description,openingLength,orderAt} from './render/opening.mjs?v=field3'
+import {description,openingLength,orderAt} from './render/opening.mjs?v=field4'
 import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=field3'
 import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs?v=field3'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
@@ -13,8 +13,8 @@ import {brush,rankBrush,clearBrush} from './ui/brush.mjs'
 import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs?v=field3'
 import {entryTime,entryView} from './core/entry.mjs?v=field3'
 import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs?v=field3'
-import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=field3'
-import {theater} from './render/paint.mjs?v=field3'
+import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=field4'
+import {theater} from './render/paint.mjs?v=field4'
 const countStart=setupStarts(window),camp=checkpoint(),randomCamp=checkpoint(undefined,true)
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let playedMoves=0
@@ -26,6 +26,19 @@ const tale=chronicle($('#tale'),$('#lines'),$('#turnPage'))
 // Contacts are cleared in order. A single frontier per route is sufficient.
 // Keep it separate from the current score and never skip an encounter.
 const routeKey='sekigahara/learned-1000-v1'
+// Shuffling changes the meaning of a position. Remember evaded attack
+// kinds independently, without advancing the fixed route's frontier.
+const typesKey='sekigahara/learned-random-kinds-v1',allKinds=(1<<response.length)-1
+let knownKinds=0,previewKinds=0
+function readKinds(){
+ const n=Number(load(typesKey))
+ return Number.isInteger(n)&&n>=0&&n<=allKinds?n:0
+}
+function learnKind(k){
+ if(knownKinds&(1<<k))return
+ knownKinds|=readKinds()|(1<<k)
+ save(typesKey,String(knownKinds))
+}
 const clearKey='sekigahara/cleared-1000-v1',nextKey='sekigahara/preview',guideKey='sekigahara/guides'
 const words=()=>sortieText(lang.locale)
 function load(key){try{return localStorage.getItem(key)}catch{return null}}
@@ -48,25 +61,26 @@ function remember(count){
 const preview=$('#nextGuide'),square=$('#nextGuide i'),symbol=$('#nextGuide use')
 let previous=-1
 function previewNext(){
- const index=mode==='run'&&!r.shuffleSeed&&showNext&&!paused&&r.next<learned?r.next:-1
+ const next=mode==='run'&&showNext&&!paused?r.course[r.next]:null
+ const index=next&&(r.shuffleSeed?previewKinds&(1<<next.k):r.next<learned)?r.next:-1
  if(previous===index)return
  previous=index;preview.hidden=index===-1
  if(preview.hidden)return
- const action=response[plan[index].k]
+ const action=response[next.k]
  square.style.backgroundColor='#'+controlColors[action].toString(16).padStart(6,'0')
  symbol.setAttribute('href','#'+['roll','jump','back'][action])
  preview.setAttribute('aria-label',lang.next+' '+moves()[action])
 }
-let sound=true,ready=false,loadFailed=false,slow=0,entry=0,deploying=false
-let pressure=0,limited=false,interruptedTap=null
-try{sound=localStorage.getItem('sekigahara/sound')!=='off'}catch{}
+const soundKey='sekigahara/sound'
+let sound=load(soundKey)!=='off',ready=false,loadFailed=false,slow=0,entry=0,deploying=false
+let pressure=0,limited=false,interruptedTap=null,drawnGuides=null
 function soundLabel(){
  for(const node of [$('.sound'),$('#endSound')]){
   node.innerHTML='<svg><use href="#'+(sound?'audio':'mute')+'"/></svg>'
   node.setAttribute('aria-label',sound?lang.mute:lang.unmute)
  }
 }
-function toggle(){sound=!sound;try{localStorage.setItem('sekigahara/sound',sound?'on':'off')}catch{}
+function toggle(){sound=!sound;save(soundKey,sound?'on':'off')
  unlock(sound);soundLabel()
 }
 function refreshCamp(){
@@ -127,6 +141,7 @@ for(const el of buttons){
  el.style.backgroundColor='#'+controlColors[+el.dataset.key].toString(16).padStart(6,'0')
 }
 function resize(){
+ drawnGuides=null
  backdropReady=false
  const rect=$('#game').getBoundingClientRect()
  w=rect.width;h=rect.height
@@ -149,13 +164,30 @@ function dialog(era,title,desc,options){
  }
 }
 const milestone=$('#milestone'),passage=$('#passage')
+// Keep each original SVG intact, including its gradient, seal and animation.
+// Only one is connected at a time so the shared gradient ID stays unique.
+const ink=new Map()
+// Keep the animated strokes on their own layer over the WebGL field.
+milestone.style.transform='translateZ(0)'
+function showMark(n,prepare=false){
+ milestone.dataset.tier=String(Math.floor(n/20))
+ if(prepare||japanese())milestone.replaceChildren(ink.get(n))
+ else milestone.textContent=lang.praise[n/5-1]
+ milestone.hidden=false
+ milestone.style.opacity='1'
+}
 // Paint the first counters and sector banner while the opening is being
 // uploaded. A font load alone does not warm up their first WebKit layout.
 // Include the SVG controls so the first combat frame isn't also their
 // first paint. The sample is inert and never accepts input.
 async function withLabels(prime){
  const sample=document.createElement('div'),status=$('#status')
- const targets=[status,passage,$('#controls')]
+ const targets=[status,passage,milestone,$('#controls')]
+ const template=document.createElement('template')
+ for(let n=5;n<=plan.length;n+=5){
+  template.innerHTML=brush(n)
+  ink.set(n,template.content.firstElementChild)
+ }
  const slots=targets.map(el=>[el,el.nextSibling])
  sample.setAttribute('aria-hidden','true')
  sample.inert=true
@@ -165,12 +197,32 @@ async function withLabels(prime){
  $('#evades').textContent=lang.dodges+' '+evadesText(0)
  passage.innerHTML='<small>'+sector+' m</small><strong>'+lang.shouts[0]+'</strong>'
  passage.hidden=false
+ showMark(5,true)
  sample.append(...targets)
  $('#game').append(sample)
- try{await prime()}finally{
-  passage.hidden=true
+ try{
+  await prime()
+  // Allow the full entrance and the first translucent frame to paint.
+  // Animating only the middle of the stroke skips WebKit's first stamp
+  // composite. The preparation surface is inert, no game time is advanced.
+  const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+  const animated=!matchMedia('(prefers-reduced-motion: reduce)').matches
+  for(const n of [5,10,30]){
+   showMark(n,true)
+   await frame()
+   const at=performance.now()
+   if(animated){
+    do{await frame()}while(performance.now()-at<295)
+   }
+   milestone.style.opacity='.65'
+   await frame();await frame()
+  }
+ }finally{
+  milestone.hidden=passage.hidden=true
+  milestone.replaceChildren()
+  delete milestone.dataset.tier
   passage.replaceChildren()
-  for(const [el,sibling] of slots)$('#hud').insertBefore(el,sibling)
+  for(const [el,sibling] of slots.reverse())$('#hud').insertBefore(el,sibling)
   sample.remove()
  }
 }
@@ -202,16 +254,13 @@ function dismissMark(){
 // the counter has advanced. Pausing never fires this event.
 function battleEvent(name,e){
  if(name!=='clear')return fx(name,e)
- if(!r.shuffleSeed)remember(r.next)
+ if(r.shuffleSeed)learnKind(e.k)
+ else remember(r.next)
  const fifth=r.next>0&&r.next%5===0
  fx(name,e,fifth)
  if(!fifth)return
  passage.hidden=true;shoutUntil=-1
- milestone.dataset.tier=String(Math.floor(r.next/20))
- if(japanese())milestone.innerHTML=brush(r.next)
- else milestone.textContent=lang.praise[r.next/5-1]
- milestone.hidden=false
- milestone.style.opacity='1'
+ showMark(r.next)
  markUntil=r.time+.93
 }
 function reset(){frameBegin=null;dismissMark();queue=[];held.clear();if(r){r.held=null;r.q=null;if(r.early)r.early.id=null}acc=0;last=0}
@@ -319,6 +368,12 @@ async function start(saved=null,random=!!r?.shuffleSeed){
  fall=null;entry=0;quiet(false)
  lastStall=null;interruptedTap=null;runStats=runRecord();playedMoves=0
  r=saved??runner(random?{shuffleSeed:newSeed()}:{})
+ if(r.shuffleSeed){
+  // Freeze eligibility for this attempt. A new dodge helps from the next one.
+  knownKinds|=readKinds()
+  previewKinds=knownKinds
+  for(let i=0;i<learned;i++)previewKinds|=1<<plan[i].k
+ }
  t=r.time
  lastMetre=lastCount=lastGauge=-1;previous=-1;preview.hidden=true
  $('#game').classList.remove('cleared','failed','falling','entering')
@@ -327,13 +382,13 @@ async function start(saved=null,random=!!r?.shuffleSeed){
  countStart()
  reset();unlock(sound);fx('battle',retry?openingLength+r.time:0,r.next);paint()
 }
-function guideOptions(redraw,random){
+function guideOptions(redraw){
  const options=[[hints?lang.hide:lang.show,()=>{
   hints=!hints
   save(guideKey,hints?'on':'off')
   redraw()
  }]]
- if(!random)options.push([showNext?words().hideNext:words().showNext,()=>{
+ options.push([showNext?words().hideNext:words().showNext,()=>{
   showNext=!showNext;save(nextKey,showNext?'on':'off');redraw()
  }])
  return options
@@ -341,7 +396,7 @@ function guideOptions(redraw,random){
 function settings(){
  const index=[...document.querySelectorAll('#options.settings button')].indexOf(document.activeElement)
  dialog(lang.era,words().settings,'<p>'+lang.learned+'</p>',[
-  ...guideOptions(settings,false),[sound?lang.mute:lang.unmute,()=>{toggle();settings()}],[lang.back,home]])
+  ...guideOptions(settings),[sound?lang.mute:lang.unmute,()=>{toggle();settings()}],[lang.back,home]])
  const panel=$('#options')
  panel.className='settings'
  panel.firstElementChild.className=''
@@ -352,6 +407,10 @@ function settings(){
 function pausePanel(){
  dialog(lang.era,lang.pause,(mode==='opening'?description(t)+'<br>':'')+score(),[
  [lang.resume,()=>{if(document.hidden||graphicsLost())return
+ // The pause sheet covers a still-visible field. Reusing that same frame
+ // avoids a second full render before a single simulation tick has passed.
+ // Never reuse after a resize, changed guides or a pending input.
+ const sameField=mode==='run'&&!interruptedTap&&drawnGuides===hints
  reset()
  // Only a real key or tap queued before a safety stop can be replayed.
  // Treat it as released so an interrupted backstep can never stick.
@@ -364,9 +423,10 @@ function pausePanel(){
  else if(mode==='opening'||mode==='run')fx('battle',mode==='opening'?t:openingLength+r.time,r.next)
  resumeAudio()
  if(mode==='entry'&&entry>=entryTime)tale.show(entry)
- paint()}],
+ if(sameField)previewNext()
+ else paint()}],
  [sound?lang.mute:lang.unmute,()=>{toggle();quiet();pausePanel()}],
- ...guideOptions(pausePanel,!!r.shuffleSeed),
+ ...guideOptions(pausePanel),
  ...(lastStall?[[lang.stall,()=>dialog(lang.era,lang.stall,lastStall,[[lang.back,pausePanel]])]]:[]),
  ...(mode!=='opening'?[[lang.runStats,()=>dialog(lang.era,lang.runStats,score()+runStats.report(),[[lang.back,pausePanel]])]]:[]),
  [lang.openingStats,()=>dialog(lang.era,lang.openingStats,recording.report(),[[lang.back,pausePanel]])],[lang.home,home]])
@@ -458,6 +518,7 @@ function paint(){
  const poseFraction=mode==='run'&&!paused?Math.min(dt,Math.max(0,acc)):0
  if(!(backdropReady&&mode==='opening'&&t===0))stage.draw(t,fall?defeatView(r,fall):r.entered?entryView(r,entry):r,null,'play',mode==='opening',mode==='run'&&hints,poseFraction)
  backdropReady=false
+ drawnGuides=mode==='run'?hints:null
  previewNext()
  const [where,distance,meter,game,controls,evades]=hud
  game.classList.toggle('opening',mode==='opening')
@@ -612,6 +673,7 @@ function loadingError(){
  dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])
 }
 field.addEventListener('webglcontextlost',e=>{
+ drawnGuides=null
  e.preventDefault()
  if(mode==='done'||mode==='entry'&&entry>=entryTime)return
  pause()
@@ -628,7 +690,7 @@ resize();home()
 try{
  // Count completed setup steps, never advance on elapsed time alone.
  progress.value=1
- const audioReady=fx('prepare')
+ const audioReady=sound?fx('prepare'):null
  const orderFont=document.fonts?.load('30px YujiOrder').catch(()=>{})
  for(let i of [2,4]){let img=new Image();img.src=i===2?'./assets/images/soil.webp':'./assets/images/battlefield.webp';imgs[i]=img}
  await Promise.all([imgs[2].decode(),imgs[4].decode()])
