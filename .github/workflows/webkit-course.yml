@@ -1,4 +1,4 @@
-name: Compare WebKit frame intervals on an independent empty page and in game
+name: Check empty-page WebKit frame intervals without launching any game
 on:
   push:
     branches: [qa/kubitori-field4-comparison]
@@ -6,12 +6,12 @@ permissions:
   contents: read
 jobs:
   run:
-    name: Control ${{ matrix.os }} ${{ matrix.route }}
+    name: Empty page ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, route: random, seed: 4080320985}
+          - {os: macos-latest, route: random, seed: 4080320985}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:
@@ -21,19 +21,11 @@ jobs:
         with:
           fetch-depth: 24
           persist-credentials: false
-      - name: Prepare both immutable versions in local folders
+      - name: Install WebKit
         run: |
-          mkdir "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
-          git archive e3ce1246461456eca5e42fd6ad5f93698e6a5212 | tar -x -C "$RUNNER_TEMP/before"
-          git archive HEAD | tar -x -C "$RUNNER_TEMP/after"
           cd "$RUNNER_TEMP"
-          npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1 pngjs@7.0.0
-          if [ "$RUNNER_OS" = Linux ]; then
-            node_modules/.bin/playwright install --with-deps webkit
-          else
-            node_modules/.bin/playwright install webkit
-          fi
-          echo "WEBKIT_EXECUTABLE_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
-      - name: Compare the independent frame clocks, then report the course
-        if: matrix.route != 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/trace-run.cjs "${{ matrix.seed }}" "${{ matrix.route }}"
+          npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1
+          node_modules/.bin/playwright install webkit
+          cp "$GITHUB_WORKSPACE/tools/idle-frame.cjs" .
+      - name: Record three minutes of visible blank-page animation callbacks
+        run: cd "$RUNNER_TEMP" && node idle-frame.cjs
