@@ -164,13 +164,28 @@ function dialog(era,title,desc,options){
  }
 }
 const milestone=$('#milestone'),passage=$('#passage')
+// Keep each original SVG intact, including its gradient, seal and animation.
+// Only one is connected at a time so the shared gradient ID stays unique.
+const ink=new Map()
+function showMark(n,prepare=false){
+ milestone.dataset.tier=String(Math.floor(n/20))
+ if(prepare||japanese())milestone.replaceChildren(ink.get(n))
+ else milestone.textContent=lang.praise[n/5-1]
+ milestone.hidden=false
+ milestone.style.opacity='1'
+}
 // Paint the first counters and sector banner while the opening is being
 // uploaded. A font load alone does not warm up their first WebKit layout.
 // Include the SVG controls so the first combat frame isn't also their
 // first paint. The sample is inert and never accepts input.
 async function withLabels(prime){
  const sample=document.createElement('div'),status=$('#status')
- const targets=[status,passage,$('#controls')]
+ const targets=[status,passage,milestone,$('#controls')]
+ const template=document.createElement('template')
+ for(let n=5;n<=plan.length;n+=5){
+  template.innerHTML=brush(n)
+  ink.set(n,template.content.firstElementChild)
+ }
  const slots=targets.map(el=>[el,el.nextSibling])
  sample.setAttribute('aria-hidden','true')
  sample.inert=true
@@ -180,12 +195,28 @@ async function withLabels(prime){
  $('#evades').textContent=lang.dodges+' '+evadesText(0)
  passage.innerHTML='<small>'+sector+' m</small><strong>'+lang.shouts[0]+'</strong>'
  passage.hidden=false
+ showMark(5,true)
  sample.append(...targets)
  $('#game').append(sample)
- try{await prime()}finally{
-  passage.hidden=true
+ try{
+  await prime()
+  // Paint the gradient strokes, animated mask and stamp under the loading
+  // screen, including the longest path set. A detached SVG alone does
+  // not trigger WebKit's first composite. Never advance the game here.
+  const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+  for(const n of [5,10,30]){
+   showMark(n,true)
+   const groups=milestone.querySelectorAll('.wash,.lettering,.seal')
+   for(const g of groups)g.style.animationDelay='-.09s'
+   await frame();await frame()
+   for(const g of groups)g.style.removeProperty('animation-delay')
+  }
+ }finally{
+  milestone.hidden=passage.hidden=true
+  milestone.replaceChildren()
+  delete milestone.dataset.tier
   passage.replaceChildren()
-  for(const [el,sibling] of slots)$('#hud').insertBefore(el,sibling)
+  for(const [el,sibling] of slots.reverse())$('#hud').insertBefore(el,sibling)
   sample.remove()
  }
 }
@@ -223,11 +254,7 @@ function battleEvent(name,e){
  fx(name,e,fifth)
  if(!fifth)return
  passage.hidden=true;shoutUntil=-1
- milestone.dataset.tier=String(Math.floor(r.next/20))
- if(japanese())milestone.innerHTML=brush(r.next)
- else milestone.textContent=lang.praise[r.next/5-1]
- milestone.hidden=false
- milestone.style.opacity='1'
+ showMark(r.next)
  markUntil=r.time+.93
 }
 function reset(){frameBegin=null;dismissMark();queue=[];held.clear();if(r){r.held=null;r.q=null;if(r.early)r.early.id=null}acc=0;last=0}

@@ -708,10 +708,12 @@ export function theater(canvas,imgs){
    ally.position.set(0,0,-1)
    ally.pose({time:0,weapon:peasant?'spear':'katana'})
    for(const detail of [0,1,2]){
-    const reserve=detail===2?2:4
+    // A close attack can share the edge of the frame with four
+    // middle-distance swordsmen. Keep each reservation live until the
+    // scissored pass or next() will hand out the same slot twice.
+    const reserve=detail===2?2:detail===1&&!peasant?5:4
     for(let i=0;i<reserve;i++){
      const actor=next(0,peasant,detail)
-     actor.visible=detail===2||i<3
      actor.position.set(0,0,-1)
      actor.pose({time:0,weapon:i===1?'katana':i===2?'bow':'spear'})
     }

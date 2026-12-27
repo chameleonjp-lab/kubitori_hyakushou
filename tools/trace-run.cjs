@@ -41,7 +41,7 @@ function observe(now){
  }
 }
 window.summary=()=>({mode,intervals,draws,stalls,saved,d:r?.d,next:r?.next,seed:r?.shuffleSeed,hit:r?.hit,width:field.width,height:field.height})
-window.finished=()=>mode==='done'||mode==='failed'||(r?.next>=12)
+window.finished=()=>mode==='done'||mode==='failed'
 `
 async function run(browser,random){
  const page=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:844}})
@@ -55,8 +55,6 @@ async function run(browser,random){
   if(!file.endsWith('.mjs'))return route.fulfill({path:file})
   let body=readFileSync(file,'utf8')
   if(file.endsWith('/core/sortie.mjs'))body=body.replace('1+Math.floor(Math.random()*0xffffffff)',String(seed))
-  if(file.endsWith('/app.mjs')&&process.env.TRIAL==='hidden')body=body.replace('milestone.hidden=false',"milestone.hidden=true")
-  if(file.endsWith('/app.mjs')&&process.env.TRIAL==='mute')body=body.replace("let sound=load(soundKey)!=='off'",'let sound=false')
   if(file.endsWith('/app.mjs'))body=body.replace('function loop(now){','function loop(now){observe(now);')+probe
   return route.fulfill({body,contentType:'text/javascript'})
  })
@@ -71,8 +69,11 @@ async function run(browser,random){
  console.log(JSON.stringify({...result,stops:stalls.length,frames:intervals.length,ms:mean(intervals),
   p95:intervals[Math.ceil(.95*intervals.length)-1],worst:intervals.at(-1),draws:mean(draws)}))
  assert.deepEqual(errors,[])
- assert.equal(s.mode,'run')
- assert(s.next>=12)
+ assert.equal(s.mode,'done')
+ assert.equal(s.next,66)
+ assert.equal(s.d,1000)
+ assert.equal(s.seed,random?seed:undefined)
+ assert.match(s.saved,random?new RegExp('^[0-9]+:'+seed+'$'):/^[0-9]+$/)
  assert.equal(stalls.length,intervals.filter(x=>x>100.001).length)
  assert.equal(intervals.length>0,true)
  await page.close()
