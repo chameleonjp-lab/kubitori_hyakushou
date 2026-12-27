@@ -1,7 +1,7 @@
 import {activeRange} from './upload.mjs'
 import {fieldCulling} from './culling.mjs?v=field3'
 import {plan,obstacle,laneAt,lowHeight,timber} from '../core/front.mjs'
-import {haze} from './lighting.mjs?v=field3'
+import {haze} from './lighting.mjs?v=field4'
 import * as T from '../../vendor/three/three.mjs'
 import {earth,keyed as rand,clamp,edge} from '../core/sim.mjs?v=field3'
 const {sin,cos,PI}=Math
