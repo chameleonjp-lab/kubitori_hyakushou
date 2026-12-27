@@ -14,12 +14,14 @@ assert(Number.isInteger(seed)&&seed>0&&seed<=0xffffffff)
 // Observe the original frame timestamps. A visible safety stop is recorded
 // before tapping Resume. Do not alter the game clock, quality or checkpoints.
 const probe=`
-const intervals=[],draws=[],stalls=[]
+const intervals=[],draws=[],stalls=[],phases={before:[],enter:[],shown:[],fade:[],gone:[]}
 let sent=-1,saved=null
 function observe(now){
  if(mode==='run'&&!paused){
   if(last&&now>last){
    if(now-last>70)console.log("TRACE slow",JSON.stringify([r.d,r.next,now-last,frameBegin===null?null:renderBegin-frameBegin,frameBegin===null?null:frameEnd-renderBegin,frameBegin===null?null:performance.now()-frameEnd,stage.gpu.info.render.calls,Date.now()]))
+   const left=markUntil-r.time
+   if(r.d>79&&r.d<92)phases[r.next<5?'before':left>.68?'enter':left>=.17?'shown':left>0?'fade':'gone'].push(now-last)
    intervals.push(now-last)
    draws.push(stage.gpu.info.render.calls)
   }
@@ -37,11 +39,11 @@ function observe(now){
   document.querySelector('#options button').click()
  }
 }
-window.summary=()=>({mode,intervals,draws,stalls,saved,d:r?.d,next:r?.next,seed:r?.shuffleSeed,hit:r?.hit,width:field.width,height:field.height})
-window.finished=()=>mode==='done'||mode==='failed'
+window.summary=()=>({mode,intervals,draws,stalls,saved,phases,d:r?.d,next:r?.next,seed:r?.shuffleSeed,hit:r?.hit,width:field.width,height:field.height})
+window.finished=()=>r?.d>=100||mode==='failed'
 `
 async function run(browser,random){
- const page=await browser.newPage({isMobile:true,hasTouch:true,deviceScaleFactor:3,viewport:{width:402,height:874}})
+ const page=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:844}})
  page.on('console',m=>{if(m.text().includes('TRACE slow'))console.log(m.text())})
  const errors=[]
  page.on('pageerror',e=>errors.push(e.message))
@@ -60,17 +62,18 @@ async function run(browser,random){
  await page.locator(random?'#random':'#start').tap()
  await page.waitForFunction(()=>window.finished(),null,{polling:1000,timeout:600000})
  const s=await page.evaluate(()=>window.summary())
- const {intervals,draws,stalls,...result}=s
+ const {intervals,draws,stalls,phases,...result}=s
+ for(const [stage,ms] of Object.entries(phases))console.log('PHASE',stage,ms.length,Math.max(...ms))
  const mean=a=>Number((a.reduce((v,w)=>v+w,0)/a.length).toFixed(2))
  intervals.sort((x,y)=>x-y)
  console.log(JSON.stringify({...result,stops:stalls.length,frames:intervals.length,ms:mean(intervals),
   p95:intervals[Math.ceil(.95*intervals.length)-1],worst:intervals.at(-1),draws:mean(draws)}))
  assert.deepEqual(errors,[])
- assert.equal(s.mode,'done')
- assert.equal(s.next,66)
- assert.equal(s.d,1000)
+ assert.equal(s.mode,'run')
+ assert(s.next>=5)
+ assert(s.d>=100)
  assert.equal(s.seed,random?seed:undefined)
- assert.match(s.saved,random?new RegExp('^[0-9]+:'+seed+'$'):/^[0-9]+$/)
+
  assert.equal(stalls.length,intervals.filter(x=>x>100.001).length)
  assert.equal(intervals.length>0,true)
  await page.close()

@@ -1,4 +1,4 @@
-name: 402 by 874 WebKit macOS single-browser comparison
+name: Check first paint and fade at 82–89 m on Linux WebKit
 on:
   push:
     branches: [qa/frame-observation]
@@ -6,13 +6,12 @@ permissions:
   contents: read
 jobs:
   run:
-    name: Phone ${{ matrix.os }} ${{ matrix.route }}
+    name: Repro ${{ matrix.os }} ${{ matrix.route }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15, route: both, seed: 4080320985}
-          - {os: macos-latest, route: random, seed: 867718}
+          - {os: ubuntu-24.04, route: first-mark}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:
@@ -37,8 +36,10 @@ jobs:
             node_modules/.bin/playwright install webkit
           fi
           echo "WEBKIT_EXECUTABLE_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
-      - name: Play the candidate with one browser at 3x pixel density
-        run: cd "$RUNNER_TEMP/after" && node tools/phone.cjs "${{ matrix.seed }}" "${{ matrix.route }}"
-      - name: Play the previous release on the same runner
-        if: matrix.route == 'random'
-        run: cd "$RUNNER_TEMP/before" && node tools/phone.cjs "${{ matrix.seed }}" "${{ matrix.route }}"
+      - name: Repeat 0 to 100 m before and after on the same runner
+        run: |
+          for trial in before after after before; do
+            echo "$trial"
+            cd "$RUNNER_TEMP/$trial"
+            node tools/phone.cjs 4080320985 random
+          done
