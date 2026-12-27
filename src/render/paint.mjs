@@ -740,6 +740,21 @@ export function theater(canvas,imgs){
     restore.push(()=>{o.frustumCulled=true})
    })
   }
+  // Opening flags and the two gate flags are outside the streaming
+  // tiles. The title camera would otherwise miss their first uploads.
+  front.traverse(o=>{
+   if(o.userData.banner&&o.frustumCulled){
+    o.frustumCulled=false
+    restore.push(()=>{o.frustumCulled=true})
+   }
+  })
+  // Each clipped actor owns an index buffer. Include the last reserve
+  // even if that slot has never been on camera before the title.
+  if(lo)for(const pool of fighters.values())for(const actor of pool){
+   if(actor.visible||!actor.selectBody)continue
+   actor.visible=true
+   restore.push(()=>{actor.visible=false})
+  }
   for(const child of front.children)if(child.visible){
    child.updateMatrixWorld()
    child.selectBody?.(true,lo)
