@@ -41,7 +41,7 @@ function observe(now){
  }
 }
 window.summary=()=>({mode,intervals,draws,stalls,saved,d:r?.d,next:r?.next,seed:r?.shuffleSeed,hit:r?.hit,width:field.width,height:field.height})
-window.finished=()=>r?.next>=11||mode==='failed'
+window.finished=()=>mode==='done'||mode==='failed'
 `
 async function run(browser,random){
  const page=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:844}})
@@ -56,19 +56,6 @@ async function run(browser,random){
   let body=readFileSync(file,'utf8')
   if(file.endsWith('/core/sortie.mjs'))body=body.replace('1+Math.floor(Math.random()*0xffffffff)',String(seed))
   if(file.endsWith('/app.mjs'))body=body.replace('function loop(now){','function loop(now){observe(now);')+probe
-  if(file.endsWith('/app.mjs')){
-    const trial=process.argv[4]
-    if(trial==='noClip')body=body.replace("milestone.style.opacity='1'","milestone.style.opacity='1';milestone.querySelector('.wash').style.animation='none'")
-    else{
-     if(trial==='layer')body=body.replace('const ink=new Map()', "const ink=new Map();milestone.style.transform='translateZ(0)'")
-     if(trial==='beneath')body=body.replace("$('#game').append(sample)","$('#home').before(sample);sample.style.opacity='1'")
-     body=body.replace(/   const groups=milestone\.querySelectorAll[^]*?removeProperty\('animation-delay'\)/,`   await frame()
-   const at=performance.now()
-   do{await frame()}while(performance.now()-at<295)
-   milestone.style.opacity='.65'
-   await frame();await frame()`)
-    }
-  }
   return route.fulfill({body,contentType:'text/javascript'})
  })
  await page.goto('https://game.invalid/')
@@ -82,7 +69,13 @@ async function run(browser,random){
  console.log(JSON.stringify({...result,stops:stalls.length,frames:intervals.length,ms:mean(intervals),
   p95:intervals[Math.ceil(.95*intervals.length)-1],worst:intervals.at(-1),draws:mean(draws)}))
  assert.deepEqual(errors,[])
- assert(s.next>=11)
+ assert.equal(s.mode,'done')
+ assert.equal(s.next,66)
+ assert.equal(s.d,1000)
+ assert.equal(s.seed,random?seed:undefined)
+ assert.match(s.saved,random?new RegExp('^[0-9]+:'+seed+'$'):/^[0-9]+$/)
+ assert.equal(stalls.length,intervals.filter(x=>x>100.001).length)
+ assert.equal(intervals.length>0,true)
  await page.close()
 }
 async function main(){
