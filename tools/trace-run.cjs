@@ -15,6 +15,10 @@ assert(Number.isInteger(seed)&&seed>0&&seed<=0xffffffff)
 // before tapping Resume. Do not alter the game clock, quality or checkpoints.
 const probe=`
 const intervals=[],draws=[],stalls=[]
+const watcher=new Worker(URL.createObjectURL(new Blob(["let t=performance.now();setInterval(()=>{let n=performance.now();if(n-t>65)postMessage([Math.round(performance.timeOrigin+n),Math.round(n-t)]);t=n},20)"],{type:"text/javascript"})))
+watcher.onmessage=e=>{if(mode==='run'&&!paused)console.log("TRACE worker",r.d,JSON.stringify(e.data))}
+let previousTimer=performance.now()
+setInterval(()=>{let n=performance.now();if(n-previousTimer>65&&mode==='run'&&!paused)console.log("TRACE timer",r.d,JSON.stringify([Math.round(performance.timeOrigin+n),Math.round(n-previousTimer)]));previousTimer=n},20)
 let sent=-1,saved=null,oldInfo="",tip=null
 function observe(now){
  if(mode==='run'&&!paused){
@@ -22,7 +26,7 @@ function observe(now){
   const shape=[info.programs.length,info.memory.geometries,info.memory.textures].join(',')
   if(oldInfo!==shape){oldInfo=shape;console.log('TRACE resource',r.d,shape)}
   if(last&&now>last){
-   if(now-last>70)console.log('TRACE slow',JSON.stringify([+r.d.toFixed(3),r.next,now-last,frameBegin===null?null:renderBegin-frameBegin,frameBegin===null?null:frameEnd-renderBegin,frameBegin===null?null:performance.now()-frameEnd,info.render.calls,info.render.triangles,shape]))
+   if(now-last>70)console.log('TRACE slow',JSON.stringify([+r.d.toFixed(3),r.next,now-last,frameBegin===null?null:renderBegin-frameBegin,frameBegin===null?null:frameEnd-renderBegin,frameBegin===null?null:performance.now()-frameEnd,info.render.calls,info.render.triangles,shape,Math.round(performance.timeOrigin+performance.now())]))
    intervals.push(now-last)
    draws.push(stage.gpu.info.render.calls)
   }

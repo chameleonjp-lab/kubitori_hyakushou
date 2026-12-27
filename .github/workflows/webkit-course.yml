@@ -1,4 +1,4 @@
-name: Repeat WebKit 1000 m with independent runs and alternate shuffle
+name: Diagnose random course frame gaps against browser and worker timers
 on:
   push:
     branches: [qa/kubitori-field4-comparison]
@@ -6,14 +6,12 @@ permissions:
   contents: read
 jobs:
   run:
-    name: Repeat ${{ matrix.os }} ${{ matrix.route }}
+    name: Timing ${{ matrix.os }} ${{ matrix.route }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - {os: macos-15, route: random, seed: 4080320985}
-          - {os: ubuntu-24.04, route: random, seed: 867718}
-          - {os: ubuntu-24.04, route: normal, seed: 867718}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:
