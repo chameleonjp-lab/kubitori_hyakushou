@@ -1,4 +1,4 @@
-name: Test WebKit runner reservations, shadows, cutoff and result screens
+name: 402 by 874 WebKit macOS single-browser comparison
 on:
   push:
     branches: [qa/frame-observation]
@@ -6,16 +6,13 @@ permissions:
   contents: read
 jobs:
   run:
-    name: Candidate ${{ matrix.os }} ${{ matrix.route }}
+    name: Phone ${{ matrix.os }} ${{ matrix.route }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - {os: macos-15, route: both, seed: 4080320985}
           - {os: macos-latest, route: random, seed: 867718}
-          - {os: ubuntu-24.04, route: normal, seed: 4080320985}
-          - {os: ubuntu-24.04, route: random, seed: 4080320985}
-          - {os: ubuntu-24.04, route: checks}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:
@@ -31,7 +28,7 @@ jobs:
           git fetch --no-tags --depth=1 origin 89bbf1cce4c4ed0a6ae7f415632b36dc1feb7538
           git archive 89bbf1cce4c4ed0a6ae7f415632b36dc1feb7538 | tar -x -C "$RUNNER_TEMP/before"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/after"
-          cp tools/compare-views.cjs "$RUNNER_TEMP/"
+          cp tools/phone.cjs "$RUNNER_TEMP/before/tools/"
           cd "$RUNNER_TEMP"
           npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1 pngjs@7.0.0
           if [ "$RUNNER_OS" = Linux ]; then
@@ -40,24 +37,8 @@ jobs:
             node_modules/.bin/playwright install webkit
           fi
           echo "WEBKIT_EXECUTABLE_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
-      - name: Play to 1000 m and record pauses
-        if: matrix.route != 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/trace-run.cjs "${{ matrix.seed }}" "${{ matrix.route }}"
-      - name: Test models, gameplay, wrong choices, camps, audio and layout
-        if: matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && npm test
-      - name: Check the two resume menus
-        if: matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-sortie.cjs
-      - name: Check 15 languages, preview symbols, input and pauses
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-previews.cjs
-      - name: Check loading, recovery and controls
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-preparation.cjs
-      - name: Check results and sharing in normal and random
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-results.cjs
-      - name: Compare both courses and three quality settings
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP" && node compare-views.cjs
+      - name: Play the candidate with one browser at 3x pixel density
+        run: cd "$RUNNER_TEMP/after" && node tools/phone.cjs "${{ matrix.seed }}" "${{ matrix.route }}"
+      - name: Play the previous release on the same runner
+        if: matrix.route == 'random'
+        run: cd "$RUNNER_TEMP/before" && node tools/phone.cjs "${{ matrix.seed }}" "${{ matrix.route }}"

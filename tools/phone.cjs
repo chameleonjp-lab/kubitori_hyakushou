@@ -15,29 +15,11 @@ assert(Number.isInteger(seed)&&seed>0&&seed<=0xffffffff)
 // before tapping Resume. Do not alter the game clock, quality or checkpoints.
 const probe=`
 const intervals=[],draws=[],stalls=[]
-let simMs=0,drawMs=0,maxSubmit=0,over16=0,maxLogic=0,submitted=0,stress=0,changes=0,lastWidth=0,per=0,shifts=0,waiting=0
-let callback=0,prevTime=null;const startPoint=Date.now()
-setInterval(()=>{if(mode==='run'&&!paused&&prevTime&&Date.now()-prevTime>70)console.log('TRACE timer',Date.now()-prevTime,Date.now());prevTime=Date.now()},20)
-let sent=-1,saved=null,oldInfo="",tip=null
+let sent=-1,saved=null
 function observe(now){
  if(mode==='run'&&!paused){
-  if(!callback)console.log('TRACE play begins',Date.now());callback++
-  const info=stage.gpu.info
-  const shape=[info.programs.length,info.memory.geometries,info.memory.textures].join(',')
-  if(oldInfo!==shape){oldInfo=shape;console.log('TRACE resource',r.d,shape)}
   if(last&&now>last){
-   if(now-last>70)console.log('TRACE slow',JSON.stringify([+r.d.toFixed(3),r.next,now-last,frameBegin===null?null:renderBegin-frameBegin,frameBegin===null?null:frameEnd-renderBegin,frameBegin===null?null:performance.now()-frameEnd,info.render.calls,info.render.triangles,shape,Date.now(),document.visibilityState]))
-   if(frameBegin!==null){
-    const logic=renderBegin-frameBegin,submit=frameEnd-renderBegin
-    simMs+=logic;drawMs+=submit;maxLogic=Math.max(maxLogic,logic);maxSubmit=Math.max(maxSubmit,submit)
-    if(logic+submit>16.667)over16++
-    submitted++
-    if(now-last>33.4)stress++
-    if(now-last>50)waiting++
-    if(low)per++
-    if(limited)shifts++
-    if(lastWidth!==field.width){console.log("TRACE size",r.d,field.width,low,limited);lastWidth=field.width}
-   }
+   if(now-last>70)console.log("TRACE slow",JSON.stringify([r.d,r.next,now-last,frameBegin===null?null:renderBegin-frameBegin,frameBegin===null?null:frameEnd-renderBegin,frameBegin===null?null:performance.now()-frameEnd,stage.gpu.info.render.calls,Date.now()]))
    intervals.push(now-last)
    draws.push(stage.gpu.info.render.calls)
   }
@@ -55,12 +37,12 @@ function observe(now){
   document.querySelector('#options button').click()
  }
 }
-window.summary=()=>({mode,intervals,draws,stalls,saved,simMs,drawMs,maxLogic,maxSubmit,over16,submitted,stress,waiting,per,shifts,d:r?.d,next:r?.next,seed:r?.shuffleSeed,hit:r?.hit,width:field.width,height:field.height})
+window.summary=()=>({mode,intervals,draws,stalls,saved,d:r?.d,next:r?.next,seed:r?.shuffleSeed,hit:r?.hit,width:field.width,height:field.height})
 window.finished=()=>mode==='done'||mode==='failed'
 `
 async function run(browser,random){
- const page=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:844}})
- page.on('console',msg=>{if(msg.text().includes('TRACE'))console.log(msg.text())})
+ const page=await browser.newPage({isMobile:true,hasTouch:true,deviceScaleFactor:3,viewport:{width:402,height:874}})
+ page.on('console',m=>{if(m.text().includes('TRACE slow'))console.log(m.text())})
  const errors=[]
  page.on('pageerror',e=>errors.push(e.message))
  await page.route('**/*',route=>{
@@ -96,30 +78,8 @@ async function run(browser,random){
 async function main(){
  let last=Date.now()
  setInterval(()=>{const now=Date.now();if(now-last>70)console.log('TRACE node',now-last,now);last=now},20).unref()
- const control=await webkit.launch({executablePath:process.env.WEBKIT_EXECUTABLE_PATH||undefined})
- const empty=await control.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:844}})
- await empty.setContent('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body></body>')
- empty.on('console',m=>console.log(m.text()))
- await empty.evaluate(()=>{
-  let t=-1,peak=0,hidden=0,frames=0,long=0
-  function frame(now){
-   if(document.hidden)hidden++
-   if(t>=0){
-    const d=now-t
-    if(d>70)console.log('REFERENCE '+JSON.stringify([d,Date.now(),document.visibilityState]))
-    if(d>100.001)long++
-    peak=Math.max(d,peak)
-   }
-   frames++;t=now;requestAnimationFrame(frame)
-  }
-  window.check=()=>JSON.stringify({peak,frames,hidden,long,t:Date.now()})
-  requestAnimationFrame(frame)
- })
- console.log('REFERENCE started',Date.now())
- await empty.waitForTimeout(1800)
- console.log('REFERENCE no game',await empty.evaluate(()=>window.check()))
  const browser=await webkit.launch({executablePath:process.env.WEBKIT_EXECUTABLE_PATH||undefined})
  try{for(const random of [false,true])if(route==='both'||route===(random?'random':'normal'))await run(browser,random)}
- finally{await browser.close();console.log('REFERENCE final',await empty.evaluate(()=>window.check()));await control.close()}
+ finally{await browser.close()}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
