@@ -114,7 +114,7 @@ function suit(parts){
  suits.set(key,geo)
  return geo
 }
-export function batchBody(actor,frustum,clipJoints=false){
+export function batchBody(actor,frustum,clipJoints=false,cast=false){
  const parts=[]
  for(const child of actor.children){
   if(['katana','spear','bow'].includes(child.name))continue
@@ -134,7 +134,8 @@ export function batchBody(actor,frustum,clipJoints=false){
  // A soldier entering at the edge should not turn one draw into 20.
  // Share all immutable vertex attributes. Only this actor's joint index
  // list is private. Rewrite it when the conservative visibility mask changes.
- let geometry=shared,mask=-1
+ const fullQuality=cast&&clipJoints&&frustum&&source===harness
+ let geometry=shared,mask=-1,mainCount=full.length
  const slices=[]
  if(clipJoints&&frustum){
   let offset=0
@@ -145,21 +146,67 @@ export function batchBody(actor,frustum,clipJoints=false){
   }
   geometry=new T.BufferGeometry()
   for(const name in shared.attributes)geometry.setAttribute(name,shared.attributes[name])
-  geometry.setIndex(new T.BufferAttribute(full.slice(),1).setUsage(T.DynamicDrawUsage))
+  geometry.setIndex(new T.BufferAttribute(fullQuality?new full.constructor(2*full.length):full.slice(),1).setUsage(T.DynamicDrawUsage))
+ }
+ function write(offset,bits){
+  const dest=geometry.index.array
+  let n=offset
+  for(let i=0;i<slices.length;i++)if(bits&(1<<i)){
+   dest.set(slices[i],n)
+   n+=slices[i].length
+  }
+  return n-offset
  }
  function select(maskNow){
   if(maskNow===mask)return
   mask=maskNow
-  const dest=geometry.index
-  let written=0
-  for(let i=0;i<slices.length;i++)if(mask&(1<<i)){
-   dest.array.set(slices[i],written)
-   written+=slices[i].length
-  }
-  geometry.setDrawRange(0,written)
-  activeRange(dest,written)
+  mainCount=write(0,mask)
+  geometry.setDrawRange(0,mainCount)
+  activeRange(geometry.index,mainCount)
  }
  const body=new T.Mesh(geometry,material)
+ // The sun can see a different set of joints than the main camera.
+ // Preserve Three's per-part light-space matrices (including the CPU
+ // multiply before float conversion) and its original RGBA depth packing.
+ // One fixed index array keeps the two selections independent.
+ if(fullQuality){
+  const lightView=new T.Frustum(),vp=new T.Matrix4()
+  const matrices=parts.map(()=>new T.Matrix4())
+  const depth=new T.ShaderMaterial({
+   uniforms:{lightJoints:{value:matrices}},
+   defines:{JOINT_COUNT:parts.length,DEPTH_PACKING:T.RGBADepthPacking},
+   vertexShader:`
+    attribute float joint;
+    uniform mat4 lightJoints[JOINT_COUNT];
+    varying vec2 vHighPrecisionZW;
+    void main(){
+     vec4 mvPosition=lightJoints[int(joint)]*vec4(position,1.);
+     gl_Position=projectionMatrix*mvPosition;
+     vHighPrecisionZW=gl_Position.zw;
+    }`,
+   fragmentShader:T.ShaderLib.depth.fragmentShader
+  })
+  body.customDepthMaterial=depth
+  let shadowMask=-1,shadowCount=0
+  body.onBeforeShadow=(_gpu,_object,_camera,sun)=>{
+   lightView.setFromProjectionMatrix(vp.multiplyMatrices(sun.projectionMatrix,sun.matrixWorldInverse))
+   let bits=0
+   for(let i=0;i<parts.length;i++)if(lightView.intersectsObject(parts[i])){
+    bits|=1<<i
+    matrices[i].multiplyMatrices(sun.matrixWorldInverse,parts[i].matrixWorld)
+   }
+   if(shadowMask!==bits){
+    shadowMask=bits
+    shadowCount=write(full.length,bits)
+    if(shadowCount){
+     geometry.index.addUpdateRange(full.length,shadowCount)
+     geometry.index.needsUpdate=true
+    }
+   }
+   geometry.setDrawRange(full.length,shadowCount)
+  }
+  body.onAfterShadow=()=>geometry.setDrawRange(0,mainCount)
+ }
  // Geometry is in joint space. Use the actor selection in paint.mjs,
  // never a static bounding sphere around the local origins of all limbs.
  body.frustumCulled=false
@@ -176,8 +223,10 @@ export function batchBody(actor,frustum,clipJoints=false){
  // screen edge let Three skip joints outside the frustum, including those
  // of a passing soldier between the camera and the farmer.
  if(frustum)actor.selectBody=(prime=false,enabled=true)=>{
-  // High quality uses individual meshes, including their shadow passes.
-  if(!enabled){
+  // Only the original lacquer shader supports this high-quality path.
+  // Archers with a different lit material still use individual joints.
+  body.castShadow=!!fullQuality&&!enabled
+  if(!enabled&&!fullQuality){
    body.visible=false
    for(const mesh of parts)mesh.visible=true
    return
@@ -188,8 +237,8 @@ export function batchBody(actor,frustum,clipJoints=false){
     if(prime||visible(parts[i]))next|=1<<i
     parts[i].visible=prime
    }
-   body.visible=next!==0
-   if(next)select(next)
+   body.visible=next!==0||body.castShadow
+   if(body.visible)select(next)
    return
   }
   let count=0

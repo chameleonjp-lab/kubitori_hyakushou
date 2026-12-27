@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'..')
 // publishing a debug API or replaying an 8.8 s opening for each case.
 const hook=`
 window.check=async()=>{
- const log={changes:0,settings:0,draw:[],previews:0}
+ const log={changes:0,settings:0,draw:[],previews:0,safety:0}
  const originalDraw=stage.draw
  let calls=0,guided
  stage.draw=(...args)=>{calls++;guided=args[5];return originalDraw(...args)}
@@ -77,6 +77,26 @@ window.check=async()=>{
    pause();interruptedTap={a:response[k],id:'Space'};resume()
    requireOK(calls===before+4&&!interruptedTap,'input replay')
    log.draw.push([seed,expect,calls-before])
+   // Separate from the real-time course test. Run one callback at a
+   // time, on both sides of the cutoff, without starting another loop.
+   const schedule=window.requestAnimationFrame
+   try{
+    window.requestAnimationFrame=()=>0
+    for(const [gap,ticks] of [[99.99,11],[100,12],[100.0009,12],[100.0011,0],[180,0]]){
+     reset()
+     last=100
+     const time=r.time,distance=r.d
+     loop(last+gap)
+     requireOK(paused===(ticks===0),'safety pause '+gap)
+     requireOK(Math.abs(r.time-time-ticks*dt)<1e-9,'wrong tick count '+gap)
+     if(paused){
+      requireOK(lastStall&&r.d===distance&&!$('#overlay').hidden,'advanced during stall')
+      resume()
+      requireOK(!paused&&!last&&!acc&&r.d===distance,'stale time after resume')
+     }
+     log.safety++
+    }
+   }finally{window.requestAnimationFrame=schedule}
    home()
  }
  return log
@@ -101,6 +121,7 @@ window.check=async()=>{
  assert.equal(result.settings,15)
  assert.equal(result.changes,60)
  assert.equal(result.previews,198)
+ assert.equal(result.safety,20)
  console.log(result)
  assert.deepEqual(errors,[])
  }finally{await b.close()}
