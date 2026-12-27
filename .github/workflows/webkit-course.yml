@@ -1,4 +1,4 @@
-name: WebKit pause locations on matched runners
+name: Final WebKit runs and rendering parity
 on:
   push:
     branches: [qa/kubitori-field4-comparison]
@@ -6,11 +6,11 @@ permissions:
   contents: read
 jobs:
   run:
-    name: Matched ${{ matrix.route }}
+    name: Field4 ${{ matrix.route }}
     strategy:
       fail-fast: false
       matrix:
-        route: [normal, random]
+        route: [normal, random, checks]
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
@@ -18,20 +18,33 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          fetch-depth: 6
+          fetch-depth: 7
           persist-credentials: false
       - name: Prepare both immutable versions in local folders
         run: |
           mkdir "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
           git archive e3ce1246461456eca5e42fd6ad5f93698e6a5212 | tar -x -C "$RUNNER_TEMP/before"
-          git archive b38a85ef0a5ee1c21faa2eec2ffa2e12cd0332aa | tar -x -C "$RUNNER_TEMP/after"
-          cp tools/trace-run.cjs "$RUNNER_TEMP/after/tools/"
-          cp tools/trace-run.cjs "$RUNNER_TEMP/before/tools/"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/after"
+          cp tools/compare-views.cjs "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
-          npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1
+          npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1 pngjs@7.0.0
           node_modules/.bin/playwright install --with-deps webkit
           echo "WEBKIT_EXECUTABLE_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
-      - name: Record exact locations, CPU time and browser wait in candidate
+      - name: Play to 1000 m and record pauses
+        if: matrix.route != 'checks'
         run: cd "$RUNNER_TEMP/after" && node tools/trace-run.cjs 4080320985 "${{ matrix.route }}"
-      - name: Play the same seed on the original revision
-        run: cd "$RUNNER_TEMP/before" && node tools/trace-run.cjs 4080320985 "${{ matrix.route }}"
+      - name: Test models, gameplay, wrong choices, camps, audio and layout
+        if: matrix.route == 'checks'
+        run: cd "$RUNNER_TEMP/after" && npm test
+      - name: Check the two resume menus
+        if: matrix.route == 'checks'
+        run: cd "$RUNNER_TEMP/after" && node tools/check-sortie.cjs
+      - name: Check 15 languages, preview symbols, input and pauses
+        if: (success() || failure()) && matrix.route == 'checks'
+        run: cd "$RUNNER_TEMP/after" && node tools/check-previews.cjs
+      - name: Check loading, recovery and controls
+        if: (success() || failure()) && matrix.route == 'checks'
+        run: cd "$RUNNER_TEMP/after" && node tools/check-preparation.cjs
+      - name: Compare both courses and three quality settings
+        if: (success() || failure()) && matrix.route == 'checks'
+        run: cd "$RUNNER_TEMP" && node compare-views.cjs
