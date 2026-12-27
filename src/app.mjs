@@ -4,17 +4,17 @@ import {checkpoint,checkpointKey,randomKey,halfway} from './core/checkpoint.mjs?
 import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
-import {description,openingLength,orderAt} from './render/opening.mjs?v=field5'
+import {description,openingLength,orderAt} from './render/opening.mjs?v=field6'
 import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=field3'
 import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs?v=field3'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
-import {intent,prepareShare,shareResult,clearShare} from './ui/share.mjs?v=field3'
+import {intent,prepareShare,shareResult,clearShare,resultTheme} from './ui/share.mjs?v=field5'
 import {brush,rankBrush,clearBrush} from './ui/brush.mjs'
 import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs?v=field3'
 import {entryTime,entryView} from './core/entry.mjs?v=field3'
 import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs?v=field3'
-import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=field5'
-import {theater} from './render/paint.mjs?v=field5'
+import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=field6'
+import {theater} from './render/paint.mjs?v=field6'
 const countStart=setupStarts(window),camp=checkpoint(),randomCamp=checkpoint(undefined,true)
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let playedMoves=0
@@ -265,6 +265,7 @@ function battleEvent(name,e){
 }
 function reset(){frameBegin=null;dismissMark();queue=[];held.clear();if(r){r.held=null;r.q=null;if(r.early)r.early.id=null}acc=0;last=0}
 function dismissEnding(){
+ delete $('#game').dataset.resultTheme
  clearShare();tale.reset();$('#gate').hidden=true;$('#goldDust').replaceChildren()
 }
 function graphicsLost(){return stage?.gpu?.getContext().isContextLost()}
@@ -283,6 +284,7 @@ function score(){
 function enterCamp(){
  if(!r.entered||r.d<edge||mode!=='run')return
  // Freeze the score at the threshold. Only the presentation clock moves.
+ resultGuides=hints
  save(clearKey,'yes')
  activeCamp().clear()
  mode='entry';entry=0;queue=[];held.clear();dismissMark()
@@ -295,12 +297,21 @@ function campNote(){
  const notes=[r.shuffleSeed&&words().random,r.resumed&&campText(lang.locale).note].filter(Boolean)
  return notes.length?'<div class="campNote">'+notes.join(' · ')+'</div>':''
 }
+// Keep the ranges at the moment of impact or entry, even if settings
+// change during the fall animation, the chronicle or a replay.
+let resultGuides=true
+function prepareResult(won){
+ const theme=resultTheme(r,resultGuides)
+ if(theme)$('#game').dataset.resultTheme=theme
+ else delete $('#game').dataset.resultTheme
+ prepareShare(r,metres(r.d),won,theme)
+}
 function victory(){
  mode='done'
  $('#game').classList.remove('entering')
  $('#game').classList.add('cleared')
  dismissEnding()
- prepareShare(r,metres(r.d),true)
+ prepareResult(true)
  dialog(lang.gate,lang.win,record(r,metres)+campNote(),[[lang.again,start],[lang.send,shareResult],[lang.story,reread],[lang.home,home]])
  const dust=$('#goldDust')
  for(let j=0;j<32;j++){
@@ -448,9 +459,9 @@ function finishFall(){
  $('#game').classList.add('failed')
  // A single retrospective tip, only after defeat. No advance cue or change to timing.
  const tip=[lang.rollTip,lang.jumpTip,lang.stepTip][response[r.hit.k]]
- const why=r.hit.rear?lang.rearNote:hints&&tip?'<b class="lesson">'+tip+'</b>':''
+ const why=r.hit.rear?lang.rearNote:resultGuides&&tip?'<b class="lesson">'+tip+'</b>':''
  const title=japanese()?rankBrush(r.next):'<strong class="rank">'+rank(r.next)+'</strong>'
- prepareShare(r,metres(r.d),false)
+ prepareResult(false)
  dialog(r.hit.rear?lang.rear:r.hit.wrong?lang.wrong:lang.fail,r.hit.rear?lang.lost:lang.attacks[r.hit.k],title+score()+campNote()+why,
   [[lang.retry,start],[campText(lang.locale).resume,continueRun],[lang.send,shareResult],[lang.home,home]])
  refreshCamp()
@@ -486,6 +497,7 @@ function update(present){
   if(r.time>=6.32&&!near&&Math.floor((r.time-dt)*1.21)!==Math.floor(r.time*1.21))fx('melee',Math.sin(r.time*2.8)*.91)
   if(r.mounts.some(h=>Math.abs(h.x-r.x)<10)&&Math.floor((r.time-dt)*7)!==Math.floor(r.time*7))fx('hoof',Math.min(.9,Math.max(-.9,(r.mounts[0].x-r.x)/7)))
   if(r.hit){
+   resultGuides=hints
    mode='fall'
    queue=[];held.clear();dismissMark()
    endBattle(r.hit,r.focus)
@@ -669,6 +681,7 @@ $('#start').onclick=()=>start(null,false);$('#pause').onclick=pause
 $('.sound').onclick=toggle;setupLanguage(translate)
 $('#how').onclick=help
 function loadingError(){
+ delete $('#game').dataset.resultTheme
  loadFailed=true;ready=false;heading()
  dialog(lang.era,lang.retryLoad,lang.error,[[lang.retryLoad,()=>location.reload()]])
 }

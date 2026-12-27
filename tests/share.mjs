@@ -5,7 +5,7 @@ import {lang,rank,setLocale} from '../src/i18n/index.mjs'
 import {spawnSync} from 'node:child_process'
 import {cards,cardKey} from '../src/ui/score-link.mjs'
 import {shareHint} from '../src/i18n/share.mjs'
-import {gameURL,intent,message,shareURL,fromX,prepareShare,shareResult,clearShare} from '../src/ui/share.mjs'
+import {gameURL,intent,message,shareURL,fromX,prepareShare,shareResult,clearShare,resultTheme} from '../src/ui/share.mjs'
 import {record,formatTime} from '../src/ui/ending.mjs'
 import {description} from '../src/render/opening.mjs'
 import {total} from '../src/core/front.mjs'
@@ -163,5 +163,13 @@ for(const won of [false,true]){
   assert.equal(new URL(elements.post.href).searchParams.get('text').includes(note),resumed)
   assert.equal(elements.img.alt.includes(note),resumed)
   clearShare()
+ }
+}
+
+// The learned preview, elapsed time and checkpoint status cannot award gold.
+for(const resumed of [true,false])for(const guides of [true,false]){
+ assert.equal(resultTheme({resumed},guides),'')
+ for(const shuffleSeed of [1,867718,0xffffffff]){
+  assert.equal(resultTheme({shuffleSeed,resumed},guides),guides?'ink':'gilt')
  }
 }

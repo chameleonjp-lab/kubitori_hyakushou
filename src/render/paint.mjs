@@ -1,17 +1,17 @@
 import {activeRange} from './upload.mjs'
 import {attackRanges} from './ranges.mjs?v=field3'
-import {barrage} from './barrage.mjs?v=field5'
+import {barrage} from './barrage.mjs?v=field6'
 import {volley,laneAt} from '../core/front.mjs'
 import {fieldMaterials,lacquer} from './lighting.mjs?v=field4'
-import {mobilize,openingLength,charge} from './opening.mjs?v=field5'
+import {mobilize,openingLength,charge} from './opening.mjs?v=field6'
 import * as T from '../../vendor/three/three.mjs'
 import {farmer} from '../models/farmer.mjs'
-import {warrior,batchBody} from '../models/warrior.mjs?v=field5'
+import {warrior,batchBody} from '../models/warrior.mjs?v=field6'
 import {horse} from '../models/horse.mjs'
 import {katana} from '../models/hands.mjs'
 import {sockets,fieldBlade} from '../models/sword.mjs'
 import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=field3'
-import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=field5'
+import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=field6'
 
 const {PI,sin,cos,abs,hypot}=Math
 const vector=([x,y,d])=>V(x,y,-d)
@@ -704,14 +704,19 @@ export function theater(canvas,imgs){
   for(const peasant of [false,true]){
    // The opening camera may cull the allied front row on a narrow
    // screen. Bake both teams' lightweight clothing before the first charge.
-   const ally=next(1,peasant,0)
-   ally.position.set(0,0,-1)
-   ally.pose({time:0,weapon:peasant?'spear':'katana'})
+   for(const detail of [0,1]){
+    const count=detail===0?1:lo||peasant?2:3
+    for(let i=0;i<count;i++){
+     const ally=next(1,peasant,detail)
+     ally.position.set(0,0,-1)
+     ally.pose({time:0,weapon:peasant?'spear':'katana'})
+    }
+   }
    for(const detail of [0,1,2]){
-    // A close attack can share the edge of the frame with four
-    // middle-distance swordsmen. Keep each reservation live until the
-    // scissored pass or next() will hand out the same slot twice.
-    const reserve=detail===2?2:detail===1&&!peasant?5:4
+    // At 240 m the shuffled route can bring a fifth peasant into view.
+    // Keep these slots live until the scissored pass. These are warm
+    // reservations for each camera budget, never visibility limits.
+    const reserve=detail===2?2:detail===1?(lo?5:10):(lo?4:peasant?6:5)
     for(let i=0;i<reserve;i++){
      const actor=next(0,peasant,detail)
      actor.position.set(0,0,-1)
