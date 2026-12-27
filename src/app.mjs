@@ -18,7 +18,7 @@ import {theater} from './render/paint.mjs?v=field3'
 const countStart=setupStarts(window),camp=checkpoint(),randomCamp=checkpoint(undefined,true)
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let playedMoves=0
-let recording,runStats,fall,stage,backdropReady=false,hints=true,lastStall=null
+let recording,runStats,fall,stage,backdropReady=false,lastStall=null
 let frameBegin=null,renderBegin,frameEnd
 let mode='home',paused=false,r,t=0,acc=0,last=0,queue=[],held=new Set(),w,h,low=false
 const metres=n=>numbers.format(Math.floor(Math.max(0,Math.min(edge,n))))+' m'
@@ -31,7 +31,7 @@ const words=()=>sortieText(lang.locale)
 function load(key){try{return localStorage.getItem(key)}catch{return null}}
 function save(key,value){try{localStorage.setItem(key,value)}catch{}}
 let learned=0
-let showNext=load(nextKey)!=='off',normalHints=load(guideKey)!=='off'
+let showNext=load(nextKey)!=='off',hints=load(guideKey)!=='off'
 function recall(){
  try{
   const n=Number(localStorage.getItem(routeKey))
@@ -319,7 +319,6 @@ async function start(saved=null,random=!!r?.shuffleSeed){
  fall=null;entry=0;quiet(false)
  lastStall=null;interruptedTap=null;runStats=runRecord();playedMoves=0
  r=saved??runner(random?{shuffleSeed:newSeed()}:{})
- hints=r.shuffleSeed?true:normalHints
  t=r.time
  lastMetre=lastCount=lastGauge=-1;previous=-1;preview.hidden=true
  $('#game').classList.remove('cleared','failed','falling','entering')
@@ -331,7 +330,7 @@ async function start(saved=null,random=!!r?.shuffleSeed){
 function guideOptions(redraw,random){
  const options=[[hints?lang.hide:lang.show,()=>{
   hints=!hints
-  if(!random){normalHints=hints;save(guideKey,hints?'on':'off')}
+  save(guideKey,hints?'on':'off')
   redraw()
  }]]
  if(!random)options.push([showNext?words().hideNext:words().showNext,()=>{
@@ -340,7 +339,6 @@ function guideOptions(redraw,random){
  return options
 }
 function settings(){
- hints=normalHints
  const index=[...document.querySelectorAll('#options.settings button')].indexOf(document.activeElement)
  dialog(lang.era,words().settings,'<p>'+lang.learned+'</p>',[
   ...guideOptions(settings,false),[sound?lang.mute:lang.unmute,()=>{toggle();settings()}],[lang.back,home]])
@@ -348,7 +346,7 @@ function settings(){
  panel.className='settings'
  panel.firstElementChild.className=''
  panel.lastElementChild.className='brush'
- ;[normalHints,showNext,sound].forEach((on,i)=>panel.children[i].classList.toggle('on',on))
+ ;[hints,showNext,sound].forEach((on,i)=>panel.children[i].classList.toggle('on',on))
  panel.children[Math.max(0,index)].focus({preventScroll:true})
 }
 function pausePanel(){
