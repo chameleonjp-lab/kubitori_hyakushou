@@ -1,4 +1,4 @@
-name: Measure HUD layer composition at 3x on the same runner
+name: Check HUD-only candidate on retina-sized WebKit
 on:
   push:
     branches: [qa/frame-observation]
@@ -6,13 +6,16 @@ permissions:
   contents: read
 jobs:
   run:
-    name: Repro ${{ matrix.os }} ${{ matrix.route }}
+    name: HUD ${{ matrix.os }} ${{ matrix.route }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, route: normal}
-          - {os: ubuntu-24.04, route: random}
+          - {os: macos-15, route: normal, seed: 4080320985}
+          - {os: macos-15, route: random, seed: 4080320985}
+          - {os: macos-latest, route: random, seed: 867718}
+          - {os: ubuntu-24.04, route: normal, seed: 4080320985}
+          - {os: ubuntu-24.04, route: random, seed: 4080320985}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:
@@ -25,8 +28,10 @@ jobs:
       - name: Prepare both immutable versions in local folders
         run: |
           mkdir "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
+          git fetch --no-tags --depth=1 origin 72f60a28829ccaff13dd8756be54c2a186e24c9a
+          git archive 72f60a28829ccaff13dd8756be54c2a186e24c9a | tar -x -C "$RUNNER_TEMP/before"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/after"
-
+          cp tools/phone.cjs "$RUNNER_TEMP/before/tools/"
           cd "$RUNNER_TEMP"
           npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1 pngjs@7.0.0
           if [ "$RUNNER_OS" = Linux ]; then
@@ -35,9 +40,8 @@ jobs:
             node_modules/.bin/playwright install webkit
           fi
           echo "WEBKIT_EXECUTABLE_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
-      - name: Compare isolated layers at 3x through the first two ink effects and signals
-        run: |
-          cd "$RUNNER_TEMP/after"
-          for style in start ends sparse spread base; do
-            node tools/phone.cjs 4080320985 "${{ matrix.route }}" "$style"
-          done
+      - name: Play the candidate with one browser at 3x pixel density
+        run: cd "$RUNNER_TEMP/after" && node tools/phone.cjs "${{ matrix.seed }}" "${{ matrix.route }}"
+      - name: Play the previous release on the same runner
+        if: runner.os == 'Linux'
+        run: cd "$RUNNER_TEMP/before" && node tools/phone.cjs "${{ matrix.seed }}" "${{ matrix.route }}"
