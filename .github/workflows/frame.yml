@@ -1,4 +1,4 @@
-name: Trace WebKit frame gaps and simulation work
+name: Measure full WebKit runs with joint shadows and field regions
 on:
   push:
     branches: [qa/frame-observation]
@@ -6,12 +6,15 @@ permissions:
   contents: read
 jobs:
   run:
-    name: Trial ${{ matrix.os }} ${{ matrix.route }}
+    name: Joints ${{ matrix.os }} ${{ matrix.route }}
     strategy:
       fail-fast: false
       matrix:
-        route: [shadows]
-        os: [ubuntu-24.04]
+        include:
+          - {os: macos-15, route: both, seed: 4080320985}
+          - {os: macos-latest, route: random, seed: 867718}
+          - {os: ubuntu-24.04, route: normal, seed: 4080320985}
+          - {os: ubuntu-24.04, route: random, seed: 4080320985}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:
@@ -26,7 +29,6 @@ jobs:
           mkdir "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
           git archive 40639c15e4b658fc43c929ced57c64d81b847283 | tar -x -C "$RUNNER_TEMP/before"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/after"
-          cp tools/compare-views.cjs "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
           npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1 pngjs@7.0.0
           if [ "$RUNNER_OS" = Linux ]; then
@@ -35,5 +37,6 @@ jobs:
             node_modules/.bin/playwright install webkit
           fi
           echo "WEBKIT_EXECUTABLE_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
-      - name: Compare the main and shadow maps
-        run: cd "$RUNNER_TEMP" && node compare-views.cjs
+      - name: Play to 1000 m and record pauses
+        if: matrix.route != 'checks'
+        run: cd "$RUNNER_TEMP/after" && node tools/trace-run.cjs "${{ matrix.seed }}" "${{ matrix.route }}"

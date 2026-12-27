@@ -4,7 +4,7 @@ import {checkpoint,checkpointKey,randomKey,halfway} from './core/checkpoint.mjs?
 import {campText} from './i18n/checkpoint.mjs'
 import {setupStarts} from './core/starts.mjs'
 import {response,controlColors,laneAt,sector,plan} from './core/front.mjs'
-import {description,openingLength,orderAt} from './render/opening.mjs?v=field4'
+import {description,openingLength,orderAt} from './render/opening.mjs?v=field5'
 import {fx,quiet,unlock,pauseAudio,resumeAudio,endBattle} from './audio/sound.mjs?v=field3'
 import {defeat,advanceDefeat,defeatView} from './core/defeat.mjs?v=field3'
 import {lang,japanese,setupLanguage,moves,rank,count as evadesText,numbers} from './i18n/index.mjs'
@@ -13,8 +13,8 @@ import {brush,rankBrush,clearBrush} from './ui/brush.mjs'
 import {chronicle,record,secondLeaf,celebration} from './ui/ending.mjs?v=field3'
 import {entryTime,entryView} from './core/entry.mjs?v=field3'
 import {edge,dt,runner,press,release,step,dangerRange,threat as sense} from './core/sim.mjs?v=field3'
-import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=field4'
-import {theater} from './render/paint.mjs?v=field4'
+import {openingRecord,runRecord,stallNote} from './core/frames.mjs?v=field5'
+import {theater} from './render/paint.mjs?v=field5'
 const countStart=setupStarts(window),camp=checkpoint(),randomCamp=checkpoint(undefined,true)
 const $=s=>document.querySelector(s), field=$('#field'),imgs=[]
 let playedMoves=0

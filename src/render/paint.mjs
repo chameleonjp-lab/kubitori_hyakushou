@@ -1,17 +1,17 @@
 import {activeRange} from './upload.mjs'
 import {attackRanges} from './ranges.mjs?v=field3'
-import {barrage} from './barrage.mjs?v=field4'
+import {barrage} from './barrage.mjs?v=field5'
 import {volley,laneAt} from '../core/front.mjs'
 import {fieldMaterials,lacquer} from './lighting.mjs?v=field4'
-import {mobilize,openingLength,charge} from './opening.mjs?v=field4'
+import {mobilize,openingLength,charge} from './opening.mjs?v=field5'
 import * as T from '../../vendor/three/three.mjs'
 import {farmer} from '../models/farmer.mjs'
-import {warrior,batchBody} from '../models/warrior.mjs?v=field4'
+import {warrior,batchBody} from '../models/warrior.mjs?v=field5'
 import {horse} from '../models/horse.mjs'
 import {katana} from '../models/hands.mjs'
 import {sockets,fieldBlade} from '../models/sword.mjs'
 import {dt,earth,keyed,edge,clamp,mix,motion} from '../core/sim.mjs?v=field3'
-import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=field4'
+import {V,mesh,line,connect,skyLight,ground,crows,landmarks,groupTimber} from './land.mjs?v=field5'
 
 const {PI,sin,cos,abs,hypot}=Math
 const vector=([x,y,d])=>V(x,y,-d)

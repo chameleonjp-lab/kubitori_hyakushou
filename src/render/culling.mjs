@@ -10,11 +10,11 @@ import {activeRange} from './upload.mjs'
 function sectors(geo,state){
  const index=geo.index,src=index.array,p=geo.attributes.position
  if(!state){
-  state={cells:new Map(),blocks:[],eye:new Vector3(),vertex:new Vector3(),
+  state={cells:new Map(),blocks:[],regions:[],eye:new Vector3(),vertex:new Vector3(),
    full:new src.constructor(src.length),grouped:new src.constructor(src.length)}
   index.setUsage(DynamicDrawUsage)
  }
- const {cells,blocks,vertex,full,grouped}=state
+ const {cells,blocks,regions,vertex,full,grouped}=state
  cells.clear()
  state.count=0
  // The field is 50m deep. Use tile-local Z keys so distant chunks
@@ -48,6 +48,20 @@ function sectors(geo,state){
   const b=cells.get(key(src[i]))
   grouped[b.end++]=src[i];grouped[b.end++]=src[i+1];grouped[b.end++]=src[i+2]
  }
+ // Index 4 × 4 neighbouring cells in the same tile. This changes
+ // lookup order only, never the draw order or the original cell boxes.
+ cells.clear()
+ state.regionCount=0
+ for(let i=0;i<state.count;i++){
+  const cell=blocks[i],corner=cell.box.min
+  const id=Math.floor(corner.x/10)*64+Math.floor((corner.z-origin)/10)
+  let region=cells.get(id)
+  if(!region){
+   region=regions[state.regionCount++]??={box:new Box3(),omitted:[]}
+   cells.set(id,region)
+  }
+  cell.region=region
+ }
  state.all=true
  state.stale=false
  return state
@@ -79,23 +93,35 @@ export function fieldCulling(){
    return
   }
   state=prepare(g)
-  // Include a margin on refresh so small changes in the camera can
-  // reuse the same index list. Check EVERY omitted box before reuse.
+  // A region encloses only the cells omitted on the last refresh.
+  // If its union misses the view no member can enter it. Test every
+  // member of a crossing region with the original, tighter box.
   if(!state.all){
    let refresh=state.eye.distanceToSquared(position)>25
-   for(let i=0;!refresh&&i<state.count;i++){
-    const cell=state.blocks[i]
-    if(!cell.show&&frustum.intersectsBox(cell.box)){refresh=true;break}
+   for(let i=0;!refresh&&i<state.regionCount;i++){
+    const {box,omitted}=state.regions[i]
+    if(!omitted.length||!frustum.intersectsBox(box))continue
+    for(let j=0;j<omitted.length;j++){
+     if(frustum.intersectsBox(omitted[j])){refresh=true;break}
+    }
    }
    if(!refresh)return
   }
   state.eye.copy(position)
   state.all=false
+  for(let i=0;i<state.regionCount;i++){
+   const region=state.regions[i]
+   region.box.makeEmpty()
+   region.omitted.length=0
+  }
   let n=0
   for(let i=0;i<state.count;i++){
    const cell=state.blocks[i]
-   cell.show=frustum.intersectsBox(cell.margin)
-   if(!cell.show)continue
+   if(!frustum.intersectsBox(cell.margin)){
+    cell.region.box.union(cell.box)
+    cell.region.omitted.push(cell.box)
+    continue
+   }
    for(let j=cell.start;j<cell.end;j++)g.index.array[n++]=state.grouped[j]
   }
   g.setDrawRange(0,n)
