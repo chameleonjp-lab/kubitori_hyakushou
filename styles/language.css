@@ -169,3 +169,92 @@ html:not(:lang(ja)) #menu .sorties .brush{font-size:clamp(15px,min(4.8vw,3.4dvh)
  #preparation{min-height:46px;padding:6px 8px 8px;gap:5px;font-size:15px}
 }
 #preparation button{white-space:normal;line-height:1.35;font-size:16px}
+
+/* Random sortie results use the same illustration and brush lettering.
+   Keep the palette scoped to results, including the optional share sheet. */
+#game[data-result-theme]{
+ --paper:#f6f2e9;--accent:#c4cad1;--edge:#939ca6;--hairline:#aab5c479;
+ --lacquer:#14171c;--sheen:#34383e;--shadow:#030407;--dust:#f1f3ff;
+ --engraving:#c6d3ed11;--stroke:#17191c;
+ --foil:linear-gradient(112deg,#35383d,#17191d 38%,#2b3036 74%,#0a0b0d)
+}
+#game[data-result-theme=gilt]{
+ --paper:#fff0c9;--accent:#ffda80;--edge:#edbf64;--hairline:#cb984d99;
+ --lacquer:#15100a;--sheen:#59421b;--shadow:#070603;--dust:#ffda74;
+ --engraving:#e9b54a19;--stroke:#181105;
+ --foil:linear-gradient(112deg,#9c6929,#f8d979 30%,#fff3b2 51%,#ecc067 73%,#b27b2d)
+}
+#game[data-result-theme] :is(#overlay,#shareSheet){color:var(--paper)}
+#game[data-result-theme] .era{
+ color:var(--accent);text-shadow:0 2px 3px #000;white-space:normal;text-wrap:balance
+}
+#game[data-result-theme] :is(.score,.tally,.timeTaken,.score div+div,.tally div+div){
+ border-color:var(--hairline);color:var(--accent)
+}
+#game[data-result-theme] :is(.score,.tally,.timeTaken) strong{color:var(--paper)}
+#game[data-result-theme] :is(.campNote,.rank,#desc .lesson){color:var(--accent)}
+#game[data-result-theme] .campNote{font-weight:bold;letter-spacing:.07em;text-wrap:balance}
+#game[data-result-theme] #options button:not(.brush){color:var(--paper);border-color:var(--hairline)}
+#game[data-result-theme] #options .continue{color:var(--accent);flex-basis:94%;text-wrap:balance;word-break:keep-all;font-size:clamp(14px,4vw,17px)}
+#game[data-result-theme] #options .brush{color:var(--paper);filter:drop-shadow(0 3px 3px #0009);text-shadow:0 2px 2px #000}
+#game[data-result-theme] #options .brush:before,
+#game[data-result-theme] #shareSheet #post{background:var(--foil)}
+#game[data-result-theme] #options .brush:after{border-color:var(--edge)}
+#game[data-result-theme=gilt] #options .brush,
+#game[data-result-theme=gilt] #shareSheet #post{color:#1a1005;text-shadow:0 1px #fff5bb73}
+#game[data-result-theme=gilt] #options .brush:after{border-color:#69411396}
+#game[data-result-theme] #options button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#game[data-result-theme] #shareSheet{border-color:var(--edge);background:#0b0c0e}
+#game[data-result-theme] #shareSheet h2{color:var(--accent)}
+#game[data-result-theme] #shareSheet :is(a,button){border-color:var(--hairline)}
+
+/* A dark field, a thin double rule and a repeating seigaiha hem. */
+#game.failed[data-result-theme] #overlay{background:#030408a1}
+#game.failed[data-result-theme] article{
+ color:var(--paper);border:4px double var(--edge);outline:4px solid var(--shadow);
+ background:
+  linear-gradient(0deg,transparent,#08090bf7 26%,#08090bfa 64%,transparent),
+  repeating-radial-gradient(circle at 50% 100%,var(--engraving) 0 1px,transparent 1.5px 5px) center bottom/36px 18px repeat-x,
+  radial-gradient(ellipse at 44% -30%,var(--sheen),var(--lacquer) 53%,var(--shadow));
+ box-shadow:0 14px 42px #000b,inset 0 0 0 5px var(--shadow),inset 0 0 0 6px var(--hairline);
+ padding-block:clamp(17px,3.4vh,34px);text-shadow:0 2px 3px #000;overflow-wrap:anywhere
+}
+#game.failed[data-result-theme] h2{color:var(--paper);text-wrap:balance}
+#game.failed[data-result-theme] .wash>g{fill:var(--stroke)}
+#game.failed[data-result-theme=ink] #desc>svg{filter:grayscale(1) drop-shadow(0 2px 3px #000)}
+#game.failed[data-result-theme=gilt] .seal>path:first-child{fill:#86581c}
+#game.failed[data-result-theme=gilt] #desc>svg{filter:drop-shadow(0 2px 4px #000)}
+#game.failed[data-result-theme] .score{padding-block:.7em;margin-block:.7em}
+#game.failed[data-result-theme] .score strong{font-size:clamp(22px,7.5vw,34px)}
+#game.failed[data-result-theme] .campNote{margin-bottom:.3em}
+#game.failed[data-result-theme] #options{margin-block:.9em .2em}
+
+/* Keep the warrior and rising sun visible above the clear record. */
+#game.cleared[data-result-theme] #overlay{background:#060709}
+#game.cleared[data-result-theme] #overlay:before{filter:grayscale(1) contrast(1.08)}
+#game.cleared[data-result-theme=gilt] #overlay:before{filter:grayscale(1) sepia(.92) saturate(1.55) contrast(1.08)}
+#game.cleared[data-result-theme] #overlay:after{
+ background:linear-gradient(transparent 12%,#06070933 26%,#060709e8 49%,#060709 86%,var(--lacquer));
+ border:1px solid var(--hairline);box-shadow:inset 0 0 48px #000b
+}
+#game.cleared[data-result-theme] h2{
+ color:var(--paper);-webkit-text-stroke-color:var(--accent);
+ text-shadow:0 2px 0 var(--edge),0 5px 6px #000,0 0 25px var(--sheen)
+}
+#game.cleared[data-result-theme=gilt] h2{color:var(--accent);-webkit-text-stroke-color:#ffe59b}
+#game.cleared[data-result-theme] .honour span{
+ color:var(--accent);border-color:var(--edge);background:var(--shadow);box-shadow:0 0 0 2px var(--lacquer)
+}
+#game.cleared[data-result-theme] #goldDust i{background:linear-gradient(35deg,var(--edge),var(--dust))}
+#game.cleared[data-result-theme] #endSound{background:#07080be8;color:var(--paper);border-color:var(--edge);box-shadow:none}
+@media(min-aspect-ratio:17/20){
+ #game.cleared[data-result-theme] #overlay:after{
+  background:linear-gradient(90deg,#050608 14%,#050608f2 39%,#0506086b 62%,transparent 85%)
+ }
+}
+@media(max-height:540px){
+ #game.failed[data-result-theme] article{padding-block:12px}
+ #game.failed[data-result-theme] .score{margin-block:.15em;padding-block:.14em}
+ #game.failed[data-result-theme] .score strong{font-size:19px}
+ #game.failed[data-result-theme] #options{margin:4px auto 0}
+}
