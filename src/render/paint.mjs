@@ -321,7 +321,7 @@ export function theater(canvas,imgs){
    if(q)quality.push(q)
    if(batch){
     q?.(true)
-    batchBody(o,viewVolume,true)
+    batchBody(o,viewVolume,true,true)
    }
    q?.(lo)
   }
@@ -496,7 +496,7 @@ export function theater(canvas,imgs){
   front.fog.color.setHex(ember?0xcea17c:0xe3bd98)
   light(start?0:x+sx*3,start?13:d+sz*3,cam,lo&&play&&!start&&!death&&r.entry==null)
   cam.updateMatrixWorld()
-  if(lo)viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+  viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
   const crowdView=lo&&play?viewVolume:null
   const m=cam.matrixWorldInverse.elements,fovY=1/cam.projectionMatrix.elements[5],fovX=fovY*cam.aspect
   function inView(X,D,radius=1.25){
@@ -663,8 +663,8 @@ export function theater(canvas,imgs){
   }
   camera.updateMatrixWorld()
   land.clip(camera,lo)
+  if(camera!==cam)viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
   if(lo){
-   if(camera!==cam)viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
    // Instance batches bypass Three's normal mesh frustum tests. Reject
    // only whole footprints and smoke puffs outside all six view planes.
    clipInstances(pads,viewVolume,groundBounds)
@@ -691,11 +691,11 @@ export function theater(canvas,imgs){
   // The low-cost pass is also prepared on fast devices before input.
   if(lo&&!batch){
    batch=true
-   for(const pool of fighters.values())for(const actor of pool)batchBody(actor,viewVolume,true)
+   for(const pool of fighters.values())for(const actor of pool)batchBody(actor,viewVolume,true,true)
   }
   if(lo&&!ridersBatched){
    ridersBatched=true
-   for(const actor of [sam,outrider,...retinue.map(o=>o.actor)])batchBody(actor,viewVolume,true)
+   for(const actor of [sam,outrider,...retinue.map(o=>o.actor)])batchBody(actor,viewVolume,true,true)
   }
   const camera=battle(line,0,false)
   activeRange(pads.instanceMatrix,pads.count);activeRange(plume.instanceMatrix,plume.count)
@@ -752,7 +752,7 @@ export function theater(canvas,imgs){
   })
   // Each clipped actor owns an index buffer. Include the last reserve
   // even if that slot has never been on camera before the title.
-  if(lo)for(const pool of fighters.values())for(const actor of pool){
+  for(const pool of fighters.values())for(const actor of pool){
    if(actor.visible||!actor.selectBody)continue
    actor.visible=true
    restore.push(()=>{actor.visible=false})

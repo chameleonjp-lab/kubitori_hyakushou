@@ -6,14 +6,12 @@ permissions:
   contents: read
 jobs:
   run:
-    name: Baseline ${{ matrix.os }} ${{ matrix.route }}
+    name: Trial ${{ matrix.os }} ${{ matrix.route }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: macos-15, route: random}
-          - {os: macos-26, route: normal}
-          - {os: ubuntu-24.04, route: random}
+        route: [shadows]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:
@@ -28,6 +26,7 @@ jobs:
           mkdir "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
           git archive 40639c15e4b658fc43c929ced57c64d81b847283 | tar -x -C "$RUNNER_TEMP/before"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/after"
+          cp tools/compare-views.cjs "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
           npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1 pngjs@7.0.0
           if [ "$RUNNER_OS" = Linux ]; then
@@ -36,6 +35,5 @@ jobs:
             node_modules/.bin/playwright install webkit
           fi
           echo "WEBKIT_EXECUTABLE_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
-      - name: Play to 1000 m and record pauses
-        if: matrix.route != 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/trace-run.cjs 4080320985 "${{ matrix.route }}"
+      - name: Compare the main and shadow maps
+        run: cd "$RUNNER_TEMP" && node compare-views.cjs
