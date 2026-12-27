@@ -167,6 +167,8 @@ const milestone=$('#milestone'),passage=$('#passage')
 // Keep each original SVG intact, including its gradient, seal and animation.
 // Only one is connected at a time so the shared gradient ID stays unique.
 const ink=new Map()
+// Keep the animated strokes on their own layer over the WebGL field.
+milestone.style.transform='translateZ(0)'
 function showMark(n,prepare=false){
  milestone.dataset.tier=String(Math.floor(n/20))
  if(prepare||japanese())milestone.replaceChildren(ink.get(n))
@@ -200,16 +202,20 @@ async function withLabels(prime){
  $('#game').append(sample)
  try{
   await prime()
-  // Paint the gradient strokes, animated mask and stamp under the loading
-  // screen, including the longest path set. A detached SVG alone does
-  // not trigger WebKit's first composite. Never advance the game here.
+  // Allow the full entrance and the first translucent frame to paint.
+  // Animating only the middle of the stroke skips WebKit's first stamp
+  // composite. The preparation surface is inert, no game time is advanced.
   const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+  const animated=!matchMedia('(prefers-reduced-motion: reduce)').matches
   for(const n of [5,10,30]){
    showMark(n,true)
-   const groups=milestone.querySelectorAll('.wash,.lettering,.seal')
-   for(const g of groups)g.style.animationDelay='-.09s'
+   await frame()
+   const at=performance.now()
+   if(animated){
+    do{await frame()}while(performance.now()-at<295)
+   }
+   milestone.style.opacity='.65'
    await frame();await frame()
-   for(const g of groups)g.style.removeProperty('animation-delay')
   }
  }finally{
   milestone.hidden=passage.hidden=true
