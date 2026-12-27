@@ -1,4 +1,4 @@
-name: WebKit 1000 m and composited calligraphy
+name: Repeat WebKit 1000 m with independent runs and alternate shuffle
 on:
   push:
     branches: [qa/kubitori-field4-comparison]
@@ -6,15 +6,14 @@ permissions:
   contents: read
 jobs:
   run:
-    name: Field ${{ matrix.os }} ${{ matrix.route }}
+    name: Repeat ${{ matrix.os }} ${{ matrix.route }}
     strategy:
       fail-fast: false
       matrix:
-        route: [normal, random, checks]
-        os: [ubuntu-24.04, macos-15]
-        exclude:
-          - os: macos-15
-            route: checks
+        include:
+          - {os: macos-15, route: random, seed: 4080320985}
+          - {os: ubuntu-24.04, route: random, seed: 867718}
+          - {os: ubuntu-24.04, route: normal, seed: 867718}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:
@@ -22,14 +21,13 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          fetch-depth: 16
+          fetch-depth: 20
           persist-credentials: false
       - name: Prepare both immutable versions in local folders
         run: |
           mkdir "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
           git archive e3ce1246461456eca5e42fd6ad5f93698e6a5212 | tar -x -C "$RUNNER_TEMP/before"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/after"
-          cp tools/compare-views.cjs "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
           npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1 pngjs@7.0.0
           if [ "$RUNNER_OS" = Linux ]; then
@@ -40,19 +38,4 @@ jobs:
           echo "WEBKIT_EXECUTABLE_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
       - name: Play to 1000 m and record pauses
         if: matrix.route != 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/trace-run.cjs 4080320985 "${{ matrix.route }}"
-      - name: Test models, gameplay, wrong choices, camps, audio and layout
-        if: matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && npm test
-      - name: Check the two resume menus
-        if: matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-sortie.cjs
-      - name: Check 15 languages, preview symbols, input and pauses
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-previews.cjs
-      - name: Check loading, recovery and controls
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-preparation.cjs
-      - name: Compare both courses and three quality settings
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP" && node compare-views.cjs
+        run: cd "$RUNNER_TEMP/after" && node tools/trace-run.cjs "${{ matrix.seed }}" "${{ matrix.route }}"
