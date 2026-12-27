@@ -1,4 +1,4 @@
-name: Running Farmer WebKit 1000 m comparison
+name: Running Farmer WebKit rendering and settings
 on:
   push:
     branches: [qa/kubitori-field4-comparison]
@@ -6,39 +6,34 @@ permissions:
   contents: read
 jobs:
   run:
-    name: ${{ matrix.os }} ${{ matrix.revision }} ${{ matrix.route }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15]
-        revision: [before, after]
-        route: [normal, random]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    name: Stored preferences and paired pictures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
     env:
       LP_NUM_THREADS: '2'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
-      - name: Prepare local-only test and WebKit
+      - name: Prepare both immutable versions in local folders
         run: |
-          mkdir -p "$RUNNER_TEMP/field/tools"
-          if [ "${{ matrix.revision }}" = before ]; then
-            git archive e3ce1246461456eca5e42fd6ad5f93698e6a5212 | tar -x -C "$RUNNER_TEMP/field"
-          else
-            git archive HEAD^ | tar -x -C "$RUNNER_TEMP/field"
-          fi
-          cp tools/check-run.cjs "$RUNNER_TEMP/field/tools/"
+          mkdir "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
+          git archive e3ce1246461456eca5e42fd6ad5f93698e6a5212 | tar -x -C "$RUNNER_TEMP/before"
+          git archive b38a85ef0a5ee1c21faa2eec2ffa2e12cd0332aa | tar -x -C "$RUNNER_TEMP/after"
+          cp tools/compare-views.cjs "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
-          npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1
-          if [ "$RUNNER_OS" = Linux ]; then
-            node_modules/.bin/playwright install --with-deps webkit
-          else
-            node_modules/.bin/playwright install webkit
-          fi
-      - name: Play all 66 contacts with the browser clock and report every pause
-        run: |
-          cd "$RUNNER_TEMP/field"
-          node tools/check-run.cjs 4080320985 "${{ matrix.route }}"
+          npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1 pngjs@7.0.0
+          node_modules/.bin/playwright install --with-deps webkit
+          echo "WEBKIT_EXECUTABLE_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
+      - name: Check the two resume menus
+        run: cd "$RUNNER_TEMP/after" && node tools/check-sortie.cjs
+      - name: Check 15 languages, preview symbols, input and pauses
+        if: success() || failure()
+        run: cd "$RUNNER_TEMP/after" && node tools/check-previews.cjs
+      - name: Check loading, recovery and controls
+        if: success() || failure()
+        run: cd "$RUNNER_TEMP/after" && node tools/check-preparation.cjs
+      - name: Compare both courses and three quality settings
+        if: success() || failure()
+        run: cd "$RUNNER_TEMP" && node compare-views.cjs
