@@ -146,6 +146,7 @@ function resize(){
  const rect=$('#game').getBoundingClientRect()
  w=rect.width;h=rect.height
  stage?.resize(w,h,low,limited)
+ $('#hud').classList.toggle('separate',limited)
 }
 let menuSource=null
 function dialog(era,title,desc,options){

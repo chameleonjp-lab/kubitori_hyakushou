@@ -52,6 +52,17 @@ window.check=async()=>{
    await startKnown()
    const expect='#'+['roll','jump','back'][response[k]]
    requireOK(!preview.hidden&&symbol.getAttribute('href')===expect,'preview '+seed)
+   const wasLimited=limited
+   const boxes=()=>JSON.stringify([...document.querySelectorAll('#status,#pause,#controls button')].map(el=>el.getBoundingClientRect().toJSON()))
+   limited=false;resize()
+   const beforeLayer=boxes()
+   requireOK(!$('#hud').classList.contains('separate')&&getComputedStyle($('#hud')).overflow==='hidden','normal field')
+   limited=true;resize()
+   requireOK($('#hud').classList.contains('separate')&&getComputedStyle($('#hud')).overflow==='visible','separate field')
+   requireOK(getComputedStyle($('#controls')).willChange==='opacity'&&getComputedStyle($('#passage')).willChange==='opacity','compositing hints')
+   requireOK(beforeLayer===boxes(),'changed input layout')
+   limited=wasLimited;resize();paint()
+   requireOK(beforeLayer===boxes(),'restore input layout')
    const savedCourse=r.course
    if(seed){
     previewKinds=allKinds

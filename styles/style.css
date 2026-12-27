@@ -28,6 +28,10 @@ nav svg{color:#e2b670}
 nav :is(button,a):hover,.round:hover{background:#56321e}
 .round{position:absolute;right:var(--right);top:var(--top);width:48px;height:48px;border-radius:50%;pointer-events:auto}
 #hud{pointer-events:none}
+/* The game already clips to the viewport. Only in the existing sustained
+   load mode, let the browser composite these smaller areas separately. */
+#hud.separate{overflow:visible}
+#hud.separate :is(#status,#pause,#passage,#controls,#nextGuide){will-change:opacity}
 #status{position:absolute;left:var(--left);top:var(--top);padding:8px 17px 10px;line-height:1.4;border-radius:3px;min-width:140px}
 #where{display:block;font-size:13px;color:#f3d597;letter-spacing:.09em}
 #distance{font-size:clamp(18px,2.9vh,27px);font-variant-numeric:tabular-nums}
