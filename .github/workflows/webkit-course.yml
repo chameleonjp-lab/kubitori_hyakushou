@@ -1,0 +1,44 @@
+name: Running Farmer WebKit 1000 m comparison
+on:
+  push:
+    branches: [qa/kubitori-field4-comparison]
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ matrix.os }} ${{ matrix.revision }} ${{ matrix.route }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+        revision: [before, after]
+        route: [normal, random]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      LP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Prepare local-only test and WebKit
+        run: |
+          mkdir -p "$RUNNER_TEMP/field/tools"
+          if [ "${{ matrix.revision }}" = before ]; then
+            git archive e3ce1246461456eca5e42fd6ad5f93698e6a5212 | tar -x -C "$RUNNER_TEMP/field"
+          else
+            git archive HEAD^ | tar -x -C "$RUNNER_TEMP/field"
+          fi
+          cp tools/check-run.cjs "$RUNNER_TEMP/field/tools/"
+          cd "$RUNNER_TEMP"
+          npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1
+          if [ "$RUNNER_OS" = Linux ]; then
+            node_modules/.bin/playwright install --with-deps webkit
+          else
+            node_modules/.bin/playwright install webkit
+          fi
+      - name: Play all 66 contacts with the browser clock and report every pause
+        run: |
+          cd "$RUNNER_TEMP/field"
+          node tools/check-run.cjs 4080320985 "${{ matrix.route }}"
