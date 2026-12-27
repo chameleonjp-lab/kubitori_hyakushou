@@ -26,7 +26,6 @@ jobs:
           mkdir "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
           git archive e3ce1246461456eca5e42fd6ad5f93698e6a5212 | tar -x -C "$RUNNER_TEMP/before"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/after"
-          cp tools/compare-views.cjs "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
           npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund --ignore-scripts playwright@1.66.1 pngjs@7.0.0
           if [ "$RUNNER_OS" = Linux ]; then
