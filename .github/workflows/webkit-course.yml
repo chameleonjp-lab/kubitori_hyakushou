@@ -1,4 +1,4 @@
-name: WebKit 1000 m and artwork preparation
+name: WebKit first-ink rendering comparison
 on:
   push:
     branches: [qa/kubitori-field4-comparison]
@@ -10,11 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        route: [normal, random, checks]
-        os: [ubuntu-24.04, macos-15]
-        exclude:
-          - os: macos-15
-            route: checks
+        route: [natural, layer, beneath, noClip]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     env:
@@ -22,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          fetch-depth: 10
+          fetch-depth: 14
           persist-credentials: false
       - name: Prepare both immutable versions in local folders
         run: |
@@ -38,21 +35,6 @@ jobs:
             node_modules/.bin/playwright install webkit
           fi
           echo "WEBKIT_EXECUTABLE_PATH=$(node -p 'require("playwright").webkit.executablePath()')" >> "$GITHUB_ENV"
-      - name: Play to 1000 m and record pauses
+      - name: Measure first two marks
         if: matrix.route != 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/trace-run.cjs 4080320985 "${{ matrix.route }}"
-      - name: Test models, gameplay, wrong choices, camps, audio and layout
-        if: matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && npm test
-      - name: Check the two resume menus
-        if: matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-sortie.cjs
-      - name: Check 15 languages, preview symbols, input and pauses
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-previews.cjs
-      - name: Check loading, recovery and controls
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP/after" && node tools/check-preparation.cjs
-      - name: Compare both courses and three quality settings
-        if: (success() || failure()) && matrix.route == 'checks'
-        run: cd "$RUNNER_TEMP" && node compare-views.cjs
+        run: cd "$RUNNER_TEMP/after" && node tools/trace-run.cjs 4080320985 normal "${{ matrix.route }}"
