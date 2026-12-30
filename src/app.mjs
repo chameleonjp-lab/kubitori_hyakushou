@@ -58,6 +58,8 @@ function remember(count){
  learned=count
  try{localStorage.setItem(routeKey,String(count))}catch{}
 }
+const actionCodes=['ArrowUp','Space','ArrowDown']
+const keyLabels=['↑','Space','↓']
 const preview=$('#nextGuide'),square=$('#nextGuide i'),symbol=$('#nextGuide use')
 let previous=-1
 function previewNext(){
@@ -67,6 +69,7 @@ function previewNext(){
  previous=index;preview.hidden=index===-1
  if(preview.hidden)return
  const action=response[next.k]
+ square.dataset.shortcut=keyLabels[action]
  square.style.backgroundColor='#'+controlColors[action].toString(16).padStart(6,'0')
  symbol.setAttribute('href','#'+['roll','jump','back'][action])
  preview.setAttribute('aria-label',lang.next+' '+moves()[action])
@@ -138,6 +141,8 @@ function translate(){
 }
 const buttons=[...document.querySelectorAll('[data-key]')]
 for(const el of buttons){
+ el.dataset.shortcut=keyLabels[el.dataset.key]
+ el.setAttribute('aria-keyshortcuts',actionCodes[el.dataset.key])
  el.style.backgroundColor='#'+controlColors[+el.dataset.key].toString(16).padStart(6,'0')
 }
 function resize(){
@@ -661,7 +666,7 @@ window.onkeydown=window.onkeyup=e=>{
   e.preventDefault();if(e.type==='keydown'&&!e.repeat)turnLeaf()
   return
  }
- let a=['ArrowRight','Space','ArrowLeft'].indexOf(e.code)
+ const a=actionCodes.indexOf(e.code)
  if(a<0||paused||mode!=='run')return
  e.preventDefault();if(!e.repeat)input(e.type==='keydown'?'down':'up',e.code,a,0,0,e.timeStamp)
 }

@@ -256,3 +256,28 @@ h2{font-size:clamp(24px,4.5vh,42px);margin:.18em 0 .32em;letter-spacing:.12em}
 #controls button:active{transform:translateY(2px)}
 
 .prepareLabels{position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:.012}
+
+@media (any-pointer:fine){
+ #controls button::after,#nextGuide i::after{
+  content:attr(data-shortcut);font:700 16px/20px system-ui,sans-serif;
+  letter-spacing:0;text-align:center;pointer-events:none
+ }
+ #controls button::after{border-radius:4px;background:#fff9;padding:0 6px;min-width:14px}
+ #controls button svg{height:clamp(18px,3.4vh,32px)}
+ #nextGuide i{display:flex;justify-content:center;width:auto;min-width:32px;padding-inline:4px;gap:3px}
+ #controls button{line-height:1.2}
+}
+@media (any-pointer:fine) and (max-height:760px){
+ #controls button{display:grid;grid-template-columns:auto auto;align-content:center;justify-items:center;column-gap:2px;row-gap:3px}
+ #controls button svg{grid-area:1/1;width:20px;height:20px}
+ #controls button::after{grid-area:1/2;font-size:14px;padding:0 3px}
+ #controls button span{grid-column:1/-1}
+ #controls button[data-key="1"]::after{font-size:12px}
+}
+@media (any-pointer:fine) and (max-height:520px){
+ #controls button span{font-size:14px;letter-spacing:0}
+}
+@media (any-pointer:fine) and (max-width:520px){
+ #nextGuide i svg{display:none}
+}
+#controls button span{pointer-events:none}
