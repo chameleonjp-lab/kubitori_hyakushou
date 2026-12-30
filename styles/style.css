@@ -256,3 +256,13 @@ h2{font-size:clamp(24px,4.5vh,42px);margin:.18em 0 .32em;letter-spacing:.12em}
 #controls button:active{transform:translateY(2px)}
 
 .prepareLabels{position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:.012}
+
+@media (any-pointer:fine){
+ #controls button::after,#nextGuide i::after{
+  content:attr(data-shortcut);font:700 16px/20px system-ui,sans-serif;
+  letter-spacing:0;text-align:center;pointer-events:none
+ }
+ #controls button::after{border-radius:4px;background:#fff9;padding:0 6px;min-width:14px}
+ #controls button svg{height:clamp(18px,4vh,36px)}
+ #nextGuide i{display:flex;justify-content:center;width:auto;min-width:32px;padding-inline:4px;gap:3px}
+}
