@@ -281,3 +281,8 @@ h2{font-size:clamp(24px,4.5vh,42px);margin:.18em 0 .32em;letter-spacing:.12em}
  #nextGuide i svg{display:none}
 }
 #controls button span{pointer-events:none}
+
+@media (pointer:fine){
+ #controls{grid-template-columns:repeat(3,auto);justify-content:end;left:auto}
+ #controls>div{display:none}
+}
