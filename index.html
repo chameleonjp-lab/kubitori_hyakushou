@@ -21,7 +21,7 @@
 <meta name="twitter:image" content="https://chameleonjp.com/kubitori_hyakushou/assets/images/share.jpg?v=title1">
 <meta name="twitter:image:alt" content="首獲り百姓 — Running Farmer">
 <link rel="preload" href="./assets/fonts/orders.woff" as="font" type="font/woff" crossorigin>
-<link rel="stylesheet" href="./styles/style.css?v=keys9">
+<link rel="stylesheet" href="./styles/style.css?v=record1">
 <link rel="stylesheet" href="./styles/ending.css">
 <link rel="stylesheet" href="./styles/language.css?v=field5">
 <body>
@@ -87,12 +87,13 @@
   <div class="pageCount" aria-hidden="true"><i></i><i></i></div>
   <button id="turnPage">次へ</button>
 </section>
-<section id="overlay" hidden><article>
+<section id="overlay" hidden><div id="resultLayout"><article>
 <div class="era"><i></i><span id="eyebrow"></span><i></i></div>
 <h2></h2>
 <div id="desc"></div>
 <div id="options"></div>
 </article>
+</div>
 <div id="goldDust" aria-hidden="true"></div>
 <button id="endSound" class="round" aria-label="音を消す"></button>
 </section>
@@ -108,7 +109,7 @@
 </main>
 <script type="module">
 // The app cannot handle a missing dependency before its module graph loads.
-import('./src/app.mjs?v=keys8').catch(error=>{
+import('./src/app.mjs?v=record1').catch(error=>{
  console.error(error)
  const panel=document.querySelector('#preparation')
  const retry=document.createElement('button')
