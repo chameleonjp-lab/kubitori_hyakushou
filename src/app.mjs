@@ -154,7 +154,9 @@ function resize(){
  $('#hud').classList.toggle('separate',limited)
 }
 let menuSource=null
+let removeFooter
 function dialog(era,title,desc,options){
+ removeFooter?.()
  if(mode==='home'&&!$('#home').inert){
   menuSource=document.activeElement
   $('#home').inert=true
@@ -271,6 +273,7 @@ function battleEvent(name,e){
 }
 function reset(){frameBegin=null;dismissMark();queue=[];held.clear();if(r){r.held=null;r.q=null;if(r.early)r.early.id=null}acc=0;last=0}
 function dismissEnding(){
+ removeFooter?.()
  delete $('#game').dataset.resultTheme
  clearShare();tale.reset();$('#gate').hidden=true;$('#goldDust').replaceChildren()
 }
@@ -312,6 +315,35 @@ function prepareResult(won){
  else delete $('#game').dataset.resultTheme
  prepareShare(r,metres(r.d),won,theme)
 }
+// Reserve space with the score, but load the optional placement independently.
+function resultFooter(){
+ if(location.origin!=='https://chameleonjp.com')return
+ const phone=navigator.userAgentData?.mobile||/iPhone|iPod|Android.*Mobile|Windows Phone/i.test(navigator.userAgent)
+  ||(matchMedia('(pointer: coarse)').matches&&Math.min(screen.width,screen.height)<600)
+ const layout=$('#resultLayout'),slot=document.createElement('aside')
+ slot.id='resultFooter'
+ slot.dataset.device=phone?'phone':'pc'
+ slot.textContent=japanese()?'広告':'AD'
+ layout.append(slot)
+ layout.scrollTop=0
+ let dispose
+ // Leave flexible space on a failed request so the controls don't jump
+ // under a finger. On short screens the empty space shrinks to zero.
+ const unavailable=()=>{
+  if(!slot.isConnected)return
+  dispose?.()
+  dispose=null
+  slot.replaceChildren()
+ }
+ removeFooter=()=>{
+  dispose?.()
+  slot.remove()
+  removeFooter=null
+ }
+ import('./ui/result-footer.mjs?v=record1').then(({mount})=>{
+  if(slot.isConnected)dispose=mount(slot,unavailable)
+ }).catch(unavailable)
+}
 function victory(){
  mode='done'
  $('#game').classList.remove('entering')
@@ -319,6 +351,7 @@ function victory(){
  dismissEnding()
  prepareResult(true)
  dialog(lang.gate,lang.win,record(r,metres)+campNote(),[[lang.again,start],[lang.send,shareResult],[lang.story,reread],[lang.home,home]])
+ resultFooter()
  const dust=$('#goldDust')
  for(let j=0;j<32;j++){
   const leaf=document.createElement('i')
@@ -471,6 +504,7 @@ function finishFall(){
  dialog(r.hit.rear?lang.rear:r.hit.wrong?lang.wrong:lang.fail,r.hit.rear?lang.lost:lang.attacks[r.hit.k],title+score()+campNote()+why,
   [[lang.retry,start],[campText(lang.locale).resume,continueRun],[lang.send,shareResult],[lang.home,home]])
  refreshCamp()
+ resultFooter()
  fx('result',r.next)
 }
 function update(present){

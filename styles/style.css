@@ -286,3 +286,29 @@ h2{font-size:clamp(24px,4.5vh,42px);margin:.18em 0 .32em;letter-spacing:.12em}
  #controls{grid-template-columns:repeat(3,auto);justify-content:end;left:auto}
  #controls>div{display:none}
 }
+
+/* Keep the actions ahead of the banner, even when a short screen needs scrolling. */
+#resultLayout{display:contents}
+#overlay:has(#resultFooter){padding-inline:env(safe-area-inset-left) env(safe-area-inset-right)}
+#resultLayout:has(#resultFooter){
+ display:flex;flex-direction:column;align-items:center;
+ container-type:inline-size;width:100%;height:100%;overflow:auto;overscroll-behavior:contain;
+ touch-action:pan-y;padding-top:6px
+}
+#resultLayout:has(#resultFooter) article{
+ flex:none;max-height:none;margin-block:auto;max-width:calc(100% - 24px);overflow:visible
+}
+.cleared #resultLayout:has(#resultFooter) article{margin-bottom:0}
+.cleared #resultLayout:has(#resultFooter){padding-top:48px}
+@media(min-aspect-ratio:17/20){
+ .cleared #resultLayout:has(#resultFooter){padding-top:6px}
+ .cleared #resultLayout:has(#resultFooter) article{align-self:flex-start;margin:auto 0 auto 12px}
+}
+#resultFooter{
+ display:none;flex:none;padding-top:16px;text-align:center;color:#fff4dc;font:11px/18px sans-serif;letter-spacing:.12em;
+ text-shadow:0 1px 3px #130905,0 0 4px #130905;touch-action:pan-y
+}
+#resultFooter:empty{visibility:hidden;flex-shrink:1;padding:0}
+#resultFooter iframe{display:block;border:0}
+@container (min-width:320px){#resultFooter[data-device=phone]{display:block;width:320px;height:84px}}
+@container (min-width:728px){#resultFooter[data-device=pc]{display:block;width:728px;height:124px}}
